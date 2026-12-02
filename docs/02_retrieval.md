@@ -137,7 +137,7 @@ Every baseline saw what BoundedField saw: the titles and abstracts of the same f
 | BM25 | `bm25s` at its default parameters over title and abstract, English Snowball stemmer and stop words |
 | SPECTER2 | `allenai/specter2_base` with the proximity adapter for papers and `adhoc_query` for questions |
 | SciNCL | `malteos/scincl`, a question encoded as any other text |
-| Nomic cosine | The store's HNSW index with `ef_search` at 1,000, the first pool BoundedField starts from |
+| Nomic cosine | The database's HNSW index with `ef_search` at 1,000, the first pool BoundedField starts from |
 | OpenScholar rerank | The OpenScholar reranker rescoring the top 1,000 of Nomic cosine |
 | GAR | Graph-based adaptive reranking with the same reranker, neighbors by Nomic cosine (similarity) or by GraphIV's citations |
 | PPR | Personalized PageRank over the same pool the `survey` recipe scores, its damping, teleport and direction picked per benchmark on train cases |

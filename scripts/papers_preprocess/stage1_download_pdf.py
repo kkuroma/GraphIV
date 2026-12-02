@@ -57,7 +57,7 @@ class PDFDownloader:
     def __init__(self, path: str, base_url: str, legacy_base_url: str) -> None:
         """
         Args:
-            path: root of the local PDF store.
+            path: root of the local PDF storage.
             base_url: GCS prefix for modern ids.
             legacy_base_url: GCS prefix for `archive/NNNNNNN` ids.
         """

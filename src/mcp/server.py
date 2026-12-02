@@ -1,5 +1,5 @@
 """
-The six tools and both transports, holding the store, the graph and the model for the process
+The six tools and both transports, holding the database, the graph and the model for the process
 
 The docstrings here are what the calling model reads, so they say what a tool is for and when
 A call passing a session_id that start_session issued is logged into that run, any other is not
@@ -10,18 +10,23 @@ from __future__ import annotations
 import logging
 import os
 import time
-from dataclasses import dataclass
-from datetime import date, timedelta
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+import anyio
+import uvicorn
 from anyio import to_thread
+from mcp.server.fastmcp import Context as Request
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from src.core.config import load_config
-from src.mcp import citations, graph, lineages, read, recall, runs, search
-from src.mcp.context import config_path, load
+from src.core.embed import HOLDS
+from src.mcp import admin, citations, graph, lineages, read, recall, relay, runs, search
+from src.mcp.context import PUBLIC, Context, config_path, load
 from src.mcp.dashboard import mount
 from src.mcp.papers import Filter, read_records
 from src.report.check import (
@@ -56,6 +61,7 @@ DEEP = (
 # an instance set read only writes nothing, so its runs live in memory alone
 READONLY = os.environ.get("GRAPHIV_READONLY") == "1"
 UNKNOWN = "Unknown session_id {session}. Call start_session for a new one."
+ENDED = "Session {session} was ended. Call start_session for a new one."
 UNTRACKED = (
     "\n\nThis call passed no session_id, so it was not recorded and gives no markers a report can "
     "cite. Repeat it with the session_id start_session returned if the report needs it."
@@ -74,10 +80,46 @@ def root() -> Path | None:
     Returns:
         The runs directory or None.
     """
-    return None if READONLY else load().runs
+    return None if READONLY or PUBLIC else load().runs
 
 
-async def logged(session_id: str, tool: str, args: dict[str, Any], body: Any) -> str:
+def attempt(
+    run: runs.Run, body: Callable[[runs.Run, Context], str], request: Request | None
+) -> tuple[str, bool]:
+    """
+    Runs one tool body while it holds the embedder, through the caller's answers on a public server
+
+    A public call without answers runs on a fork of the run to gather its prompts and returns them,
+    so the caller answers them and repeats the call with the answers in its request metadata.
+
+    Args:
+        run: The run the call belongs to.
+        body: A callable taking the run and the context and returning the reply.
+        request: The call of a tool that asks a model, or None for one that asks none.
+
+    Returns:
+        The reply, and whether it is a result rather than prompts left for the caller.
+    """
+    ctx = load()
+    with HOLDS.held(ctx.embedder):
+        if not PUBLIC or request is None:
+            return body(run, ctx), True
+        answers = relay.answers_in(request.request_context.meta)
+        if not answers:
+            model = relay.Relay({})
+            _ = body(run.fork(), replace(ctx, model=model))
+            if model.asked:
+                return relay.request(model.asked), False
+        return body(run, replace(ctx, model=relay.Relay(answers))), True
+
+
+async def logged(
+    session_id: str,
+    tool: str,
+    args: dict[str, Any],
+    body: Callable[[runs.Run, Context], str],
+    request: Request | None = None,
+) -> str:
     """
     Runs one tool body off the event loop, recording the call when it names an open session
 
@@ -85,21 +127,26 @@ async def logged(session_id: str, tool: str, args: dict[str, Any], body: Any) ->
         session_id: The id start_session issued, or empty for a call nothing records.
         tool: The tool name.
         args: What the caller passed.
-        body: A callable taking the run and returning the reply.
+        body: A callable taking the run and the context and returning the reply.
+        request: The call of a tool that asks a model, whose metadata carries the caller's answers.
 
     Returns:
-        The reply, or why the session id was refused.
+        The reply, the prompts the caller has to answer, or why the session id was refused.
     """
     LOG.info("call %s in %s", tool, session_id or "no session")
     if session_id.strip():
         found = runs.find(root(), session_id.strip())
         if found is None:
             return UNKNOWN.format(session=session_id)
+        if found.ended:
+            return ENDED.format(session=session_id)
         run = found
     else:
         run = runs.Run(session="", tracked=False)
     began = time.time()
-    reply = await to_thread.run_sync(body, run)
+    reply, final = await to_thread.run_sync(attempt, run, body, request)
+    if not final:
+        return reply
     if run.tracked:
         run.log(tool, args, reply, began)
         return reply
@@ -148,8 +195,8 @@ async def start_session(title: str, question: str = "", effort: str = "quick") -
     """
     Opens a study and returns its session_id, which every later call of the study passes
 
-    Call it once before the first search of a study, with the user's question word for word and
-    the effort the user's message names.
+    Call it once before the first search of a study, with a short title of your own for the study,
+    the user's question word for word, and the effort the user's message names.
     At standard and deep effort the reply already holds two focused searches of that question, or
     around the paper it names by arXiv id, one over all years and one over the last two, so start
     from those.
@@ -157,7 +204,7 @@ async def start_session(title: str, question: str = "", effort: str = "quick") -
     A call without it gets the same answer but leaves no record and carries no markers.
 
     Args:
-        title: What the study is about, in a few words.
+        title: A proper title for the study in a few words, never the user's question copied.
         question: The user's question, word for word.
         effort: quick, standard or deep; save_report holds a deep report to the deep steps.
     """
@@ -198,10 +245,12 @@ def opening(run: runs.Run, question: str) -> str:
     anchor = named if named and read_records(load().dsn, [named]) else ""
     text = "" if anchor else question
     before = len(run.searches)
-    every = search.search_papers(load(), run, text, anchor, "focused", Filter(), OPENING)
-    recent = search.search_papers(
-        load(), run, text, anchor, "focused", Filter(date_range=[since, None]), OPENING
-    )
+    ctx = load()
+    with HOLDS.held(ctx.embedder):
+        every = search.search_papers(ctx, run, text, anchor, "focused", Filter(), OPENING)
+        recent = search.search_papers(
+            ctx, run, text, anchor, "focused", Filter(date_range=[since, None]), OPENING
+        )
     tops = [[p["arxiv_id"] for p in one["papers"][:MUST_READ]] for one in run.searches[before:]]
     run.opening = list(dict.fromkeys(a for top in tops for a in top))
     must = (
@@ -219,6 +268,7 @@ def opening(run: runs.Run, question: str) -> str:
 
 @mcp.tool()
 async def recall_paper(  # noqa: D417
+    request: Request,
     description: str,
     filter: dict[str, Any] | None = None,
     session_id: str = "",
@@ -244,7 +294,8 @@ async def recall_paper(  # noqa: D417
         session_id,
         "recall_paper",
         args,
-        lambda run: recall.recall_paper(load(), description, held(filter)),
+        lambda run, ctx: recall.recall_paper(ctx, description, held(filter)),
+        request,
     )
 
 
@@ -289,12 +340,13 @@ async def search_papers(  # noqa: D417
         session_id,
         "search_papers",
         args,
-        lambda run: search.search_papers(load(), run, query, arxiv_id, mode, held(filter), limit),
+        lambda run, ctx: search.search_papers(ctx, run, query, arxiv_id, mode, held(filter), limit),
     )
 
 
 @mcp.tool()
 async def read_paper(  # noqa: D417
+    request: Request,
     arxiv_ids: list[str],
     question: str,
     schema: dict[str, Any] | str | None = None,
@@ -335,7 +387,8 @@ async def read_paper(  # noqa: D417
         session_id,
         "read_paper",
         args,
-        lambda run: read.read_paper(load(), run, arxiv_ids, question, schema),
+        lambda run, ctx: read.read_paper(ctx, run, arxiv_ids, question, schema),
+        request,
     )
 
 
@@ -368,8 +421,8 @@ async def list_citations(  # noqa: D417
         session_id,
         "list_citations",
         args,
-        lambda run: citations.list_citations(
-            load().dsn, run, arxiv_id, direction, intents or [], limit
+        lambda run, ctx: citations.list_citations(
+            ctx.dsn, run, arxiv_id, direction, intents or [], limit
         ),
     )
 
@@ -405,8 +458,8 @@ async def trace_lineages(  # noqa: D417
         session_id,
         "trace_lineages",
         args,
-        lambda run: lineages.trace_lineages(
-            load(), run, query, past or [], present or [], intents or []
+        lambda run, ctx: lineages.trace_lineages(
+            ctx, run, query, past or [], present or [], intents or []
         ),
     )
 
@@ -505,6 +558,8 @@ async def save_report(  # noqa: D417
     found_run = runs.find(root(), session_id.strip())
     if found_run is None:
         return UNKNOWN.format(session=session_id)
+    if found_run.ended:
+        return ENDED.format(session=session_id)
     run = found_run
     began = time.time()
     bad: list[str] = []
@@ -543,13 +598,17 @@ async def save_report(  # noqa: D417
 
     verdict, kept, markdown, tldr, unplaced = await to_thread.run_sync(body)
     reply = summary(verdict, draft, unplaced)
-    if markdown:
+    if markdown and PUBLIC:
+        run.report, run.checked = markdown, kept
+        run.saved = datetime.now().isoformat(timespec="seconds")
+        reply += f"\n\n{markdown}"
+    elif markdown:
         blocks = [b for _, b in blocks_of(draft) if isinstance(b, dict)] + [draft["tldr"]]
         labels = {c for b in blocks for c in cites_of(b)[0]}
         cited = {run.evidence[m].arxiv_id for m in labels if m in run.evidence}
         run.graph = graph.citation_graph(load(), run.served, set(run.papers), cited)
-        out = runs.write(load().runs, run, str(draft["question"]), markdown, kept, tldr)
-        reply += f"\nSaved to {out.name}."
+        _ = runs.write(load().runs, run, str(draft["question"]), markdown, kept, tldr)
+        reply += "\nThe run is done."
     run.log("save_report", {"report": report, "patch": patch}, reply, began)
     if run.folder is not None:
         runs.dump_calls(run.folder, run)
@@ -564,12 +623,14 @@ if not READONLY:
 @dataclass(frozen=True)
 class Serving:
     """
-    The transport half of the config, which needs neither the store nor the graph
+    The transport half of the config, which needs neither the database nor the graph
     """
 
     host: str
     api_port: int
+    public_port: int
     frontend_port: int
+    admin_port: int
     allowed_hosts: list[str]
     runs: Path
     pdfs: Path
@@ -588,7 +649,9 @@ def serving() -> Serving:
     return Serving(
         host=str(block["HOST"]),
         api_port=int(block["API_PORT"]),
+        public_port=int(block["PUBLIC_PORT"]),
         frontend_port=int(block["FRONTEND_PORT"]),
+        admin_port=int(block["PUBLIC_ADMIN_PORT" if PUBLIC else "ADMIN_PORT"]),
         allowed_hosts=[str(one) for one in block.get("ALLOWED_HOSTS", [])],
         runs=Path(str(block["RUNS_PATH"])),
         pdfs=Path(str(config["dataset"]["PDF_PATH"])),
@@ -612,16 +675,17 @@ def secure(server: FastMCP, settings: Serving) -> None:
         )
 
 
-def run(http: bool = False, role: str = "both") -> None:
+def run(http: bool = False, role: str = "both", port: int = 0) -> None:
     """
     Serves the tools over stdio, or the tools and the webui over streamable http
 
-    The frontend role serves a second server with no tools, which opens neither the store nor the
+    The frontend role serves a second server with no tools, which opens neither the database nor the
     graph.
 
     Args:
         http: Serve streamable http instead of stdio.
         role: api for the tools, frontend for the webui, both for one listener carrying each.
+        port: The tools' port in place of API_PORT or PUBLIC_PORT, or 0 to keep it.
     """
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = serving()
@@ -637,14 +701,37 @@ def run(http: bool = False, role: str = "both") -> None:
         page.run(transport="streamable-http")
         return
     secure(mcp, settings)
-    mcp.settings.port = settings.api_port
+    mcp.settings.port = port or (settings.public_port if PUBLIC else settings.api_port)
+    if not mcp.settings.port:
+        raise SystemExit("[serve] PUBLIC_PORT is 0, so the public server has no port")
     if role != "api":
         mount(mcp, settings.runs, settings.pdfs, settings.fetch)
     _ = load()
+    written = root()
+    if written is not None:
+        runs.adopt(written)
     LOG.info(
         "serving %d tools on %s:%d",
         len(mcp._tool_manager.list_tools()),
         mcp.settings.host,
         mcp.settings.port,
     )
-    mcp.run(transport="streamable-http")
+    if not settings.admin_port:
+        mcp.run(transport="streamable-http")
+        return
+    LOG.info("listing runs for the manager on %s:%d", admin.HOST, settings.admin_port)
+    listener = uvicorn.Server(
+        uvicorn.Config(
+            admin.app(written), host=admin.HOST, port=settings.admin_port, log_level="warning"
+        )
+    )
+
+    async def both() -> None:
+        """
+        Serves the tools and the manager's listener until either stops
+        """
+        async with anyio.create_task_group() as group:
+            group.start_soon(mcp.run_streamable_http_async)
+            group.start_soon(listener.serve)
+
+    anyio.run(both)

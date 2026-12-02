@@ -10,7 +10,7 @@ import psycopg
 
 from src.mcp.papers import clean, read_records
 from src.mcp.runs import Run
-from src.miner.store import read_papers
+from src.miner.database import read_papers
 
 SENTENCE_CHARS = 300
 MOST = 100
@@ -83,7 +83,7 @@ def list_citations(
         )
     if not lines:
         side = "of" if direction == "cited_by" else "from"
-        return f"No labeled citations {side} {arxiv_id} in the store."
+        return f"No labeled citations {side} {arxiv_id} in the database."
     return f"{total} papers in all, {len(lines)} shown\n" + "\n".join(lines)
 
 

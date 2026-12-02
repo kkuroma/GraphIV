@@ -16,14 +16,26 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+import runs
 import settings
 import snapshot
 import stages
 import stats
 from jobs import Step
 from schedule import Manager
+from src.mcp.dashboard import HERE as LIBRARY
 
 HERE = Path(__file__).resolve().parent / "webui"
+# the research library's own files, served under /library/<kind>/ to draw one run of either server
+SHELF = {
+    "": "index.html",
+    "style.css": "style.css",
+    "report.css": "report.css",
+    "app.js": "app.js",
+    "report.js": "report.js",
+    "icon.svg": "icon.svg",
+    "vendor/marked.min.js": "vendor/marked.min.js",
+}
 
 
 def when(raw: object) -> float:
@@ -101,7 +113,7 @@ def routes(manager: Manager) -> list[Route | Mount]:
         active = ("queued", "scheduled", "waiting", "running", "stopping")
         return any(
             j.status in active and any(s.kind == "fetch" for s in j.steps)
-            for j in manager.store.jobs.values()
+            for j in manager.storage.jobs.values()
         )
 
     async def fetch(request: Request) -> Response:
@@ -135,7 +147,7 @@ def routes(manager: Manager) -> list[Route | Mount]:
         except ValueError:
             return JSONResponse({"error": "that start time does not parse"}, status_code=400)
         after = str(body.get("after", ""))
-        if after and after not in manager.store.jobs:
+        if after and after not in manager.storage.jobs:
             return JSONResponse({"error": "the job to wait for does not exist"}, status_code=400)
         if keys == ["papers.fetch"]:
             if fetching():
@@ -172,11 +184,11 @@ def routes(manager: Manager) -> list[Route | Mount]:
         return JSONResponse({"said": manager.resume(str(request.path_params["job"]))})
 
     async def log(request: Request) -> Response:
-        job = manager.store.jobs.get(str(request.path_params["job"]))
+        job = manager.storage.jobs.get(str(request.path_params["job"]))
         if job is None:
             return JSONResponse({"error": "no such job"}, status_code=404)
         start = int(request.query_params.get("from", "0") or 0)
-        text, size = manager.store.tail(job, start)
+        text, size = manager.storage.tail(job, start)
         return JSONResponse({"text": text, "offset": size})
 
     async def config(request: Request) -> Response:
@@ -214,6 +226,47 @@ def routes(manager: Manager) -> list[Route | Mount]:
         _ = request
         return FileResponse(HERE / "index.html")
 
+    def where(kind: str) -> tuple[Path, int]:
+        serve = manager.cfg["serve"]
+        port = serve.get("PUBLIC_ADMIN_PORT" if kind == "public" else "ADMIN_PORT", 0)
+        return Path(str(serve["RUNS_PATH"])), int(port)
+
+    async def run_list(request: Request) -> Response:
+        kind = str(request.path_params["kind"])
+        if kind not in runs.KINDS:
+            return JSONResponse({"error": "no such server"}, status_code=404)
+        return JSONResponse(await asyncio.to_thread(runs.listed, kind, *where(kind)))
+
+    async def run_act(request: Request) -> Response:
+        kind, run, action = (str(request.path_params[k]) for k in ("kind", "run", "action"))
+        if kind not in runs.KINDS or action not in ("end", "hide", "unhide", "delete"):
+            return JSONResponse({"error": "no such action"}, status_code=404)
+        failed = await asyncio.to_thread(runs.act, kind, action, run, *where(kind))
+        if failed:
+            return JSONResponse({"error": failed}, status_code=409)
+        return JSONResponse(await asyncio.to_thread(runs.listed, kind, *where(kind)))
+
+    async def shelf(request: Request) -> Response:
+        name = SHELF.get(str(request.path_params.get("name", "")))
+        if name is None:
+            return JSONResponse({"error": "no such file"}, status_code=404)
+        return FileResponse(LIBRARY / name)
+
+    async def shelf_list(request: Request) -> Response:
+        kind = str(request.path_params["kind"])
+        if kind not in runs.KINDS:
+            return JSONResponse({"error": "no such server"}, status_code=404)
+        return JSONResponse(await asyncio.to_thread(runs.shelf, kind, *where(kind)))
+
+    async def shelf_one(request: Request) -> Response:
+        kind, run = str(request.path_params["kind"]), str(request.path_params["run"])
+        if kind not in runs.KINDS:
+            return JSONResponse({"error": "no such server"}, status_code=404)
+        found = await asyncio.to_thread(runs.page, kind, run, *where(kind))
+        if found is None:
+            return JSONResponse({"error": "no such run"}, status_code=404)
+        return JSONResponse(found)
+
     return [
         Route("/", page),
         Route("/api/state", state),
@@ -235,5 +288,10 @@ def routes(manager: Manager) -> list[Route | Mount]:
         Route("/api/config", save, methods=["PUT"]),
         Route("/api/config/revert", revert, methods=["POST"]),
         Route("/api/config/reveal", reveal),
+        Route("/api/runs/{kind}", run_list),
+        Route("/api/runs/{kind}/{run}/{action}", run_act, methods=["POST"]),
+        Route("/library/{kind}/api/runs", shelf_list),
+        Route("/library/{kind}/api/runs/{run}", shelf_one),
+        Route("/library/{kind}/{name:path}", shelf),
         Mount("/", StaticFiles(directory=HERE)),
     ]

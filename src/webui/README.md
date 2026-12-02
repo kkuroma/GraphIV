@@ -24,4 +24,4 @@ vendor/marked.min.js  the markdown renderer
 | Check | The rules a report is held to, every save with its faults, and the run's files to download |
 
 The inspector docked on the right follows the citation under the pointer: the paper, the paragraph with the quote marked, the reader's claim, and the paper's other claims in the run. A click pins it.
-The tab is part of the url, so `#/run/<slug>/process` is a link someone can send.
+The tab is part of the url, so `#/run/<id>/process` is a link someone can send.

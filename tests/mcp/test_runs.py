@@ -1,7 +1,9 @@
 """
-Session runs: an issued id with its effort, a run read back after a restart, and tables by shape
+Session runs: an issued id with its effort, a run read back after a restart, tables by shape, a fork
+Ending, hiding and the renaming of directories named before runs were named by their id
 """
 
+import json
 from pathlib import Path
 
 from src.mcp import runs
@@ -49,3 +51,54 @@ def test_a_revised_schema_adds_rows_to_the_same_table():
 def test_an_unrecorded_run_shows_no_marker():
     assert runs.Run(session="", tracked=False).mark("Lee1") == ""
     assert runs.Run(session="s-1").mark("Lee1") == " [Lee1]"
+
+
+def test_a_fork_changes_nothing_in_its_run(tmp_path: Path):
+    run = runs.start(tmp_path, "dense retrieval", "deep")
+    fork = run.fork()
+    fork.keep(Evidence(arxiv_id="2101.00001", pid="p3", section="", text="t", quote="q"), "Lee")
+    fork.add_row(columns(["dense"]), {"arxiv_id": "1", "method": "a", "cells": {}})
+    assert (fork.session, fork.effort, fork.folder) == (run.session, "deep", None)
+    assert run.evidence == {} and run.tables == {}
+    assert fork.lock is not run.lock
+
+
+def test_a_run_directory_is_named_by_its_id(tmp_path: Path):
+    run = runs.start(tmp_path, "dense retrieval")
+    assert runs.is_id(run.session)
+    assert run.folder == tmp_path / run.session
+    assert (tmp_path / run.session / runs.STATE).is_file()
+
+
+def test_an_ended_run_stays_ended_and_writes_no_directory(tmp_path: Path):
+    run = runs.start(tmp_path, "dense retrieval")
+    run.end()
+    runs.RUNS.clear()
+    back = runs.find(tmp_path, run.session)
+    assert back is not None and back.ended
+    hidden = tmp_path / f"{run.session}{runs.HIDDEN}"
+    _ = (tmp_path / run.session).rename(hidden)
+    run.log("read_paper", {}, "reply", 0.0)
+    assert not (tmp_path / run.session).exists()
+
+
+def test_a_hidden_run_is_not_found(tmp_path: Path):
+    run = runs.start(tmp_path, "dense retrieval")
+    _ = (tmp_path / run.session).rename(tmp_path / f"{run.session}{runs.HIDDEN}")
+    runs.RUNS.clear()
+    assert runs.find(tmp_path, run.session) is None
+    assert runs.find(tmp_path, "../x") is None
+
+
+def test_an_old_directory_takes_a_fresh_id(tmp_path: Path):
+    old = tmp_path / "2026-11-26-222236-polar-codes"
+    old.mkdir()
+    _ = (old / runs.STATE).write_text(json.dumps({"session": "s-1a2b3c4d", "started": 1.0}))
+    (tmp_path / "2026-11-27-plain").mkdir()
+    runs.adopt(tmp_path)
+    names = sorted(d.name for d in tmp_path.iterdir())
+    assert len(names) == 2 and all(runs.is_id(n) for n in names)
+    states = [json.loads(s.read_text()) for s in tmp_path.glob(f"*/{runs.STATE}")]
+    assert [s["session"] for s in states] == [
+        p.parent.name for p in tmp_path.glob(f"*/{runs.STATE}")
+    ]

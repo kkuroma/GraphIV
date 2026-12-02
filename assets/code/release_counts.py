@@ -1,8 +1,8 @@
 """
-Counts the release from the store for the dataset figures, under the export's own filters
+Counts the release from the database for the dataset figures, under the export's own filters
 
-The counts are cached in assets/data/dataset.json, so a redraw needs no store
-A query missing from the cache is counted again from the store config.toml names
+The counts are cached in assets/data/dataset.json, so a redraw needs no database
+A query missing from the cache is counted again from the database config.toml names
 """
 
 from __future__ import annotations
@@ -63,10 +63,10 @@ QUERIES: dict[str, LiteralString] = {
 
 def load(config: Path) -> dict[str, Any]:
     """
-    Counts whatever the cache does not hold yet, straight from the store
+    Counts whatever the cache does not hold yet, straight from the database
 
     Args:
-        config: The config whose PG_DEST names the store.
+        config: The config whose PG_DEST names the database.
 
     Returns:
         Each query's rows, keyed as in QUERIES.

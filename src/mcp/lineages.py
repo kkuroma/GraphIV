@@ -17,7 +17,7 @@ from src.mcp.context import Context
 from src.mcp.papers import Filter, Record, clean, read_records
 from src.mcp.runs import Run
 from src.mcp.search import rank
-from src.miner.store import read_citers, read_cosines, read_edges
+from src.miner.database import read_citers, read_cosines, read_edges
 from src.report.check import name_of
 
 INTENTS = ("extends", "critiques", "compares")

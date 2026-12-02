@@ -1,21 +1,21 @@
 # export
 
-Turns the store into files that can leave it, under `[export] EXPORT_PATH`, and publishes them.
-Every stage only reads the store, and we run them from the manager's Export tab.
+Turns the database into files that can leave it, under `[export] EXPORT_PATH`, and publishes them.
+Every stage only reads the database, and we run them from the manager's Export tab.
 
 ```
-stage0_dump_store.py      graphiv-<date>.dump, the whole store as one pg_dump archive, sentences included
+stage0_dump_database.py      graphiv-<date>.dump, the whole database as one pg_dump archive, sentences included
 stage1_export_parquet.py  graphiv-<date>/, the Parquet release with both classifiers beside it
 stage2_export_benchmarks.py  graphiv-benchmarks-<cutoff>/, the three benchmarks split into train, val and test
 stage3_publish_hf.py      uploads the newest release, the benchmarks and the cards to the four Hugging Face repos
-case_miner.py             mines the benchmark cases out of the store, the same ones for the same seed and cutoff
+case_miner.py             mines the benchmark cases out of the database, the same ones for the same seed and cutoff
 query_writer.py           writes each case's question once, cached by its input
 benchmark_files.py        the published schema and the split assigned per case
 cards/<name>/             the README, figures and license of each Hugging Face repo
 ```
 
 ```sh
-uv run python scripts/export/stage0_dump_store.py
+uv run python scripts/export/stage0_dump_database.py
 uv run python scripts/export/stage1_export_parquet.py
 uv run python scripts/export/stage2_export_benchmarks.py --dry-run
 uv run python scripts/export/stage3_publish_hf.py --dry-run

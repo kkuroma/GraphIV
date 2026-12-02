@@ -187,7 +187,7 @@ def find(dsn: str, person: Person) -> Found:
         person: Who.
 
     Returns:
-        How many papers the name matched and which were kept, newest id order kept by the store.
+        How many papers the name matched and which were kept, newest id order kept by the database.
     """
     surname = person.name.split()[-1]
     with psycopg.connect(dsn) as conn:

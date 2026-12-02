@@ -139,7 +139,7 @@ Against human labels, on the 985 citations of the ground truth, which the studen
 
 The teacher's column is generation 4 rerun on the ground truth, hence the different accuracy from the figure.
 
-On one RTX 3090, the labeler labels 1,762 citations a second end to end, writing to the store included, so every resolved citation in GraphIV takes about 12 hours.
+On one RTX 3090, the labeler labels 1,762 citations a second end to end, writing to the database included, so every resolved citation in GraphIV takes about 12 hours.
 
 ## Limitations
 

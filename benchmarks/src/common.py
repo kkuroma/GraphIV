@@ -68,7 +68,7 @@ TUNE_RUNS = RUNS / "tune"
 TEST_RUNS = RUNS / "test"
 EXPERIMENTS = HERE / "experiments"
 TUNING = HERE / "tuning"
-# the graph every method reads, copied from the store's export so a later ingest cannot move it
+# the graph every method reads, copied from the database's export so a later ingest cannot move it
 GRAPH = SOURCES / "graph_export.npy"
 # title, abstract and date of every paper a retriever may return, in corpus order
 CORPUS = SOURCES / "corpus.arrow"
@@ -226,7 +226,7 @@ def guard() -> None:
 
 def graphiv(script: str, *args: str, threads: int = 0, quiet: bool = False) -> subprocess.Popen:
     """
-    Starts one script of src/graphiv/ in GraphIV's own environment, where the store and src are
+    Starts one script of src/graphiv/ in GraphIV's own environment, where the database and src are
 
     Args:
         script: The file name under src/graphiv/.

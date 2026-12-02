@@ -34,7 +34,7 @@ FIXED = {"tree.1": 480.0}
 @dataclass
 class Stage:
     """
-    One script as the page runs it, and what running it does to the store and the disk
+    One script as the page runs it, and what running it does to the database and the disk
     """
 
     key: str
@@ -65,7 +65,7 @@ class Stage:
             The command, relative to the checkout.
         """
         if self.kind == "fetch":
-            return "GET <SOURCE_URL>, then unzip to arxiv-new.json and compare it with the store"
+            return "GET <SOURCE_URL>, then unzip to arxiv-new.json and compare it with the database"
         return " ".join(
             ["python", f"scripts/{self.script}", *self.args, "--config_path", "<config>"]
         )
@@ -109,7 +109,7 @@ STAGES = [
         writes="papers.stage to 1, and a pdf per paper under the corpus",
         fetches="PDFs from the arXiv bulk mirror, falling back to v1 when the latest is missing",
         queue="papers.0",
-        disks=("State", "PDF store"),
+        disks=("State", "PDF storage"),
     ),
     Stage(
         key="papers.2",
@@ -121,7 +121,7 @@ STAGES = [
         fetches="HTML from ar5iv, then arxiv.org, at HTML_RATE a second",
         queue="papers.1",
         note="about 60% land, and a paper with no render stays queued for the next run",
-        disks=("State", "HTML store"),
+        disks=("State", "HTML storage"),
     ),
     Stage(
         key="papers.3",
@@ -185,7 +185,7 @@ STAGES = [
         writes="citations: one row per citation occurrence, and papers.is_citation_parsable",
         fetches="nothing, it reads the html on disk",
         queue="unparsed",
-        disks=("State", "HTML store"),
+        disks=("State", "HTML storage"),
     ),
     Stage(
         key="citations.1",
@@ -225,12 +225,12 @@ STAGES = [
     Stage(
         key="export.0",
         table="export",
-        label="Dump the store",
-        script=f"{X}/stage0_dump_store.py",
-        reads="every table in the store, from one snapshot of it",
+        label="Dump the database",
+        script=f"{X}/stage0_dump_database.py",
+        reads="every table in the database, from one snapshot of it",
         writes="graphiv-<date>.dump under EXPORT_PATH, a pg_dump custom archive at zstd:3",
         fetches="nothing",
-        queue="store",
+        queue="database",
         note="the full backup, sentences included, which docs/01_preprocessing.md restores",
         delta=False,
         disks=("State", "Export"),
@@ -389,7 +389,7 @@ def waiting(stage: Stage, queues: dict[str, Any], stats: dict[str, Any], found: 
         return queues.get("names")
     if stage.queue in ("unparsed", "unlabeled"):
         return queues.get(stage.queue)
-    if stage.queue == "store":
+    if stage.queue == "database":
         held = stats.get("s_tables", {}).get("rows") or []
         return sum(int(row[4]) for row in held) or None
     if stage.queue == "exportable":

@@ -38,6 +38,23 @@ def headers(key: str) -> dict[str, str]:
     return out
 
 
+def stamp(prompt: str, max_tokens: int, model: str = "") -> str:
+    """
+    The id one completion is kept under
+
+    The budget is part of the id because it changes what comes back.
+
+    Args:
+        prompt: The user message.
+        max_tokens: The completion budget.
+        model: The model, or empty when one id space holds a single model.
+
+    Returns:
+        The id.
+    """
+    return hashlib.sha1(f"{model}|{max_tokens}|{prompt}".encode()).hexdigest()[:16]
+
+
 class Gemma:
     """
     An OpenAI-compatible endpoint that remembers what it said
@@ -63,8 +80,6 @@ class Gemma:
         """
         Where one completion lives
 
-        The budget is part of the key because it changes what comes back.
-
         Args:
             prompt: The user message.
             max_tokens: The completion budget.
@@ -72,8 +87,7 @@ class Gemma:
         Returns:
             The cache path.
         """
-        stamp = hashlib.sha1(f"{self.model}|{max_tokens}|{prompt}".encode()).hexdigest()[:16]
-        return self.cache / f"{stamp}.txt"
+        return self.cache / f"{stamp(prompt, max_tokens, self.model)}.txt"
 
     def post(self, prompt: str, max_tokens: int) -> tuple[str, bool]:
         """

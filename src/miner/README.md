@@ -4,7 +4,7 @@ The queries `trace_lineages` builds its poset from, and the paper reads the cita
 Nothing here reads a question, so a caller passes the vector a ranking needs.
 
 ```
-store.py     every statement this package sends to Postgres
+database.py  every statement this package sends to Postgres
 ```
 
 | Function | Returns |

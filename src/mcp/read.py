@@ -101,7 +101,7 @@ def open_paper(ctx: Context, arxiv_id: str) -> Paper | None:
         arxiv_id: The paper.
 
     Returns:
-        The paper, or None when the store does not hold it.
+        The paper, or None when the database does not hold it.
     """
     if arxiv_id in ctx.chunks:
         return ctx.chunks[arxiv_id]

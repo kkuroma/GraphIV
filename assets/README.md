@@ -40,7 +40,7 @@ direnv exec . uv run python assets/paper.py # renders the paper's figures, after
 | Figure | Source for its numbers |
 | --- | --- |
 | `cards/data/dataset*.png` | `scripts/export/stage1_export_parquet.py` outputs |
-| `cards/benchmarks/benchmarks*.png` | `graphiv-benchmarks-<cutoff>/` under `EXPORT_PATH`, and the store for each worked case's references |
+| `cards/benchmarks/benchmarks*.png` | `graphiv-benchmarks-<cutoff>/` under `EXPORT_PATH`, and the database for each worked case's references |
 | `cards/citation_labeler/citation-labeler.png` | Scored on `best.pt` on the test split, rebuilt from `teacher_labeled.csv` on the stage's own seed, and on `ground_truth.csv`, plus `dataset.json`'s intent counts |
 | `cards/citation_labeler/citation-labeling-pipeline.png` | The stage0 run's accuracy per generation, `teacher_labeled.csv`, and `logs/student.log` |
 | `cards/survey_labeler/survey-labeler.png` | The database's `survey_probability` for the held-out papers of `is_survey.csv`, plus Semantic Scholar's and OpenAlex's types for them |

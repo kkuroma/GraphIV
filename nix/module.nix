@@ -127,7 +127,7 @@ let
     ++ lib.optional pg.enable (toString pg.dataDir)
   );
 
-  store = lib.optional pg.enable "graphiv-pg.service";
+  database = lib.optional pg.enable "graphiv-pg.service";
   venv = toString cfg.venvDir;
 
   hardened = {
@@ -152,23 +152,30 @@ let
       "network-online.target"
       "graphiv-venv.service"
     ]
-    ++ store
+    ++ database
     ++ cfg.endpointUnits;
-    requires = [ "graphiv-venv.service" ] ++ lib.optionals (role == "api") store;
+    requires = [ "graphiv-venv.service" ] ++ lib.optionals (role != "frontend") database;
     unitConfig.RequiresMountsFor = mounts;
     environment = configEnv // {
       GRAPHIV_VENV = venv;
     };
     serviceConfig = hardened // {
-      ExecStart = "${cfg.package}/bin/graphiv-serve --http --role ${role}";
+      ExecStart =
+        if role == "public" then
+          "${cfg.package}/bin/graphiv-serve-public"
+        else
+          "${cfg.package}/bin/graphiv-serve --http --role ${role}";
       # the api loads a 400MB graph export before it answers anything
       TimeoutStartSec = "5min";
-      ReadWritePaths = lib.unique [
-        s.serve.CACHE_PATH
-        s.serve.RUNS_PATH
-        s.dataset.HTML_PATH
-        s.dataset.PDF_PATH
-      ];
+      # the public server keeps its runs in memory, so it alone cannot write the runs directory
+      ReadWritePaths = lib.unique (
+        [
+          s.serve.CACHE_PATH
+          s.dataset.HTML_PATH
+          s.dataset.PDF_PATH
+        ]
+        ++ lib.optional (role != "public") s.serve.RUNS_PATH
+      );
       ReadOnlyPaths = [ s.dataset.GRAPH_PATH ];
     };
   };
@@ -269,15 +276,20 @@ in
       '';
     };
 
+    public.enable = opt types.bool false ''
+      Serve the six tools with no model on serve.PUBLIC_PORT, every prompt handed back to the caller.
+      It writes no run to disk, so its runs live in memory until it restarts.
+    '';
+
     frontend.enable = opt types.bool true ''
       Serve the dashboard from a second process carrying no tools.
-      It opens neither the store nor the graph, so it cannot reach the corpus.
+      It opens neither the database nor the graph, so it cannot reach the corpus.
     '';
 
     manager = {
       enable = opt types.bool true ''
         Serve the page that fetches the snapshot and runs every preprocess stage, one at a time.
-        It writes the store and the corpus and loads the GPU, so keep it off a public vhost.
+        It writes the database and the corpus and loads the GPU, so keep it off a public vhost.
       '';
 
       databaseUser = opt (types.nullOr types.str) null ''
@@ -348,6 +360,9 @@ in
             HOST = opt types.str "127.0.0.1" "Bind address for every listener";
             API_PORT = opt types.port 6767 "MCP tool server port";
             FRONTEND_PORT = opt types.port 6969 "Research library port";
+            PUBLIC_PORT = opt types.port 42069 "Public tool server port (0 means none)";
+            ADMIN_PORT = opt types.port 6769 "Loopback port the manager reaches the private server on (0 means none)";
+            PUBLIC_ADMIN_PORT = opt types.port 6967 "Loopback port the manager reaches the public server on (0 means none)";
             ALLOWED_HOSTS = opt (types.listOf types.str) [ ] "Extra Host headers accepted (proxy)";
             RECIPE_PATH =
               derived types.str "${cfg.package}/share/graphiv/retrieval_recipes"
@@ -390,7 +405,7 @@ in
           };
 
           export = section "Export and Publishing" {
-            EXPORT_PATH = derived types.str "${toString cfg.dataDir}/export" ''"''${dataDir}/export"'' "Store dumps and Parquet releases";
+            EXPORT_PATH = derived types.str "${toString cfg.dataDir}/export" ''"''${dataDir}/export"'' "Database dumps and Parquet releases";
             DATA_REPO = opt types.str "" "Data release HF repo (empty skips)";
             CITATION_REPO = opt types.str "" "Intent classifier HF repo (empty skips)";
             SURVEY_REPO = opt types.str "" "Review classifier HF repo (empty skips)";
@@ -401,6 +416,8 @@ in
 
           endpoints = section "Model Endpoints" {
             EMBEDDING_ENDPOINT = opt types.str "http://127.0.0.1:11434/embedding/nomic-embed-text-v2-moe" "llama-server URL (needs /tokenize)";
+            EMBEDDING_FALLBACK = opt types.str "" "Embedding URL used when the first is down (empty means none)";
+            EMBEDDING_UNLOAD = opt types.str "" "Route unloading the first embedder once no call uses it (empty means never)";
             EMBEDDING_API_KEY = opt types.str "" "Embedding API key (set in the manager)";
             EMBEDDING_NAME = opt types.str "nomic-embed-text-v2-moe" "Embedding model (must match the corpus)";
             EMBEDDING_PARALLEL = opt types.int 1 "Concurrent embedding requests";
@@ -513,12 +530,23 @@ in
         message = "services.graphiv.manager.huggingface.tokenFile is in the store, which every user can read";
       }
       {
-        assertion = lib.allUnique [
-          s.serve.API_PORT
-          s.serve.FRONTEND_PORT
-          s.manager.PORT
-        ];
-        message = "services.graphiv.settings needs API_PORT, FRONTEND_PORT and manager.PORT to differ";
+        assertion = lib.allUnique (
+          [
+            s.serve.API_PORT
+            s.serve.FRONTEND_PORT
+            s.manager.PORT
+          ]
+          ++ lib.filter (p: p != 0) [
+            s.serve.PUBLIC_PORT
+            s.serve.ADMIN_PORT
+            s.serve.PUBLIC_ADMIN_PORT
+          ]
+        );
+        message = "services.graphiv.settings needs every port it sets to differ";
+      }
+      {
+        assertion = !cfg.public.enable || s.serve.PUBLIC_PORT != 0;
+        message = "services.graphiv.public needs settings.serve.PUBLIC_PORT";
       }
       {
         assertion = lib.all (k: s.endpoints.${k} == "") [
@@ -627,6 +655,8 @@ in
 
     systemd.services.graphiv-frontend = lib.mkIf cfg.frontend.enable (listener "frontend");
 
+    systemd.services.graphiv-public = lib.mkIf cfg.public.enable (listener "public");
+
     systemd.services.graphiv-manager = lib.mkIf cfg.manager.enable {
       description = "GraphIV manager";
       wantedBy = [ "multi-user.target" ];
@@ -635,9 +665,9 @@ in
         "network-online.target"
         "graphiv-venv.service"
       ]
-      ++ store
+      ++ database
       ++ cfg.endpointUnits;
-      requires = [ "graphiv-venv.service" ] ++ store;
+      requires = [ "graphiv-venv.service" ] ++ database;
       unitConfig.RequiresMountsFor = mounts;
       # the dump stage runs pg_dump, which cannot be older than the cluster
       path = cfg.manager.path ++ lib.optional pg.enable pg.package;
@@ -669,17 +699,17 @@ in
       };
     };
 
-    systemd.paths.graphiv-config = lib.mkIf (cfg.api.enable || cfg.frontend.enable) {
+    systemd.paths.graphiv-config = lib.mkIf (cfg.api.enable || cfg.frontend.enable || cfg.public.enable) {
       description = "GraphIV config override";
       wantedBy = [ "paths.target" ];
       unitConfig.RequiresMountsFor = [ (toString cfg.stateDir) ];
       pathConfig.PathChanged = override;
     };
 
-    systemd.services.graphiv-config = lib.mkIf (cfg.api.enable || cfg.frontend.enable) {
-      description = "Restart graphiv-api and graphiv-frontend onto a new config override";
+    systemd.services.graphiv-config = lib.mkIf (cfg.api.enable || cfg.frontend.enable || cfg.public.enable) {
+      description = "Restart the GraphIV servers onto a new config override";
       serviceConfig.Type = "oneshot";
-      script = "systemctl try-restart graphiv-api.service graphiv-frontend.service";
+      script = "systemctl try-restart graphiv-api.service graphiv-public.service graphiv-frontend.service";
     };
 
     systemd.paths.graphiv-graph = lib.mkIf (cfg.api.enable && cfg.api.restartOnExport) {
@@ -691,9 +721,9 @@ in
     };
 
     systemd.services.graphiv-graph = lib.mkIf (cfg.api.enable && cfg.api.restartOnExport) {
-      description = "Restart graphiv-api onto a new graph export";
+      description = "Restart the tool servers onto a new graph export";
       serviceConfig.Type = "oneshot";
-      script = "systemctl try-restart graphiv-api.service";
+      script = "systemctl try-restart graphiv-api.service graphiv-public.service";
     };
   };
 }

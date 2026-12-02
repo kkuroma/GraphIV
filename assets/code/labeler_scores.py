@@ -38,7 +38,7 @@ TEACHER_TRUTH = [
     [0, 0, 0, 0, 167, 0],
     [0, 0, 2, 0, 2, 163],
 ]
-# citations a second stage1 labeled the whole store at, as the paper states it
+# citations a second stage1 labeled the whole database at, as the paper states it
 SPEED = 1_762
 SAMPLE = 10_000
 EPOCH = re.compile(r"epoch (\d+) loss [\d.]+ val_acc ([\d.]+) val_macro_f1 ([\d.]+)")

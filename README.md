@@ -44,19 +44,19 @@ The tables are on [Hugging Face](https://huggingface.co/datasets/kkuroma/GraphIV
 ```sh
 nix develop                                               # Python 3.13, uv, postgres17 with pgvector
 uv sync
-uv run python scripts/serve.py --http --role api          # the six tools, at http://127.0.0.1:6767/mcp
-uv run python scripts/serve.py --http --role frontend     # the webui over saved runs, at http://127.0.0.1:6969
+uv run python scripts/mcp/serve-private.py --http --role api      # the six tools, at http://127.0.0.1:6767/mcp
+uv run python scripts/mcp/serve-private.py --http --role frontend # the webui over saved runs, at http://127.0.0.1:6969
 claude mcp add --transport http graphiv http://127.0.0.1:6767/mcp
 ```
 
-The server needs the store, built by the stages of [`docs/01_preprocessing.md`](docs/01_preprocessing.md), an embedding endpoint serving nomic-embed-text-v2-moe through llama-server, and any OpenAI-compatible chat endpoint. Every path, port and endpoint is a key of [`config.toml`](config.toml). On NixOS, `services.graphiv` runs the store, the tools, the webui and the manager as units, and [`nix/README.md`](nix/README.md) is its page.
+The server needs the database, built by the stages of [`docs/01_preprocessing.md`](docs/01_preprocessing.md), an embedding endpoint serving nomic-embed-text-v2-moe through llama-server, and any OpenAI-compatible chat endpoint. Every path, port and endpoint is a key of [`config.toml`](config.toml). On NixOS, `services.graphiv` runs the database, the tools, the webui and the manager as units, and [`nix/README.md`](nix/README.md) is its page.
 
 ## Repository Layout
 
 | Path | Content |
 | --- | --- |
 | [`src/`](src/README.md) | Library: [`core`](src/core/README.md), [`retrieve`](src/retrieve/README.md) (BoundedField), [`miner`](src/miner/README.md) (the poset queries), [`report`](src/report/README.md), [`mcp`](src/mcp/README.md) and [`webui`](src/webui/README.md) |
-| [`scripts/`](scripts/README.md) | Downloader, Labelers, HF Exports, GUI manager, and  `serve.py` |
+| [`scripts/`](scripts/README.md) | Downloader, Labelers, HF Exports, GUI manager, and the MCP servers |
 | [`retrieval_recipes/`](retrieval_recipes) | Tuned exponent for each search mode in TOML. Created by `benchmarks/scripts/tune.py` |
 | [`benchmarks/`](benchmarks/README.md) | Source code for the comparison against other works. |
 | [`paper/`](paper/scripts/README.md) | Paper and source code that generates the figures |

@@ -1,5 +1,5 @@
 """
-Dump the whole store into one pg_dump archive, which is the file a restore starts from
+Dump the whole database into one pg_dump archive, which is the file a restore starts from
 
 pg_dump prints nothing while it copies, so progress is read off pg_stat_progress_copy instead
 The archive keeps a .part name until pg_dump exits zero, so a stopped dump never looks finished
@@ -32,7 +32,7 @@ def tables(conn: psycopg.Connection) -> dict[int, int]:
     Every table pg_dump copies, with the planner's row estimate
 
     Args:
-        conn: An open connection to the store.
+        conn: An open connection to the database.
 
     Returns:
         The estimated rows per table oid.
@@ -50,7 +50,7 @@ def copying(conn: psycopg.Connection, app: str) -> tuple[int, int] | None:
     The table pg_dump is copying now and how many of its rows have gone out
 
     Args:
-        conn: An open connection to the store.
+        conn: An open connection to the database.
         app: The application_name pg_dump connected with.
 
     Returns:
@@ -137,7 +137,7 @@ def dump(dsn: str, target: Path) -> None:
 
 def main() -> None:
     """
-    Read the config, then dump the store to graphiv-<date>.dump under EXPORT_PATH
+    Read the config, then dump the database to graphiv-<date>.dump under EXPORT_PATH
     """
     ap = argparse.ArgumentParser()
     _ = ap.add_argument("--config_path", default="config.toml")

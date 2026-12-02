@@ -147,7 +147,7 @@ def draw(data: dict[str, Any], labeled: int, out: Path) -> None:
     # B, the kept prompt applied to a sample of real citations
     page.stage(8.15, 2.65, "B", "Teacher labeling", 4)
     kept = page.box(8.15, row1, 1.65, high, "Prompt", f"generation {KEPT}", "data")
-    sample = page.box(10.05, row1, 1.65, high, f"{SAMPLE:,}", "citations from\nthe store", "data")
+    sample = page.box(10.05, row1, 1.65, high, f"{SAMPLE:,}", "citations from\nthe database", "data")
     teacher = page.box(8.9, row2, 2.05, high, "Gemma 4 26B", "25 citations a call", "model")
     page.arrow(((kept[0] + kept[1]) / 2, kept[3]), (teacher[0] + 0.45, teacher[2]))
     page.arrow(((sample[0] + sample[1]) / 2, sample[3]), (teacher[1] - 0.45, teacher[2]))
@@ -192,13 +192,13 @@ def draw(data: dict[str, Any], labeled: int, out: Path) -> None:
         f"{data['reference']:,} citations labeled by hand, 167 per intent and 150 for motivates.",
         f"Scored on the ground truth. Generation {KEPT} is kept, and scored"
         f" {np.trace(teacher_truth()) / teacher_truth().sum():.3f} when rerun.",
-        f"{SAMPLE:,} resolved citations drawn at random from the store, with the citation marker"
+        f"{SAMPLE:,} resolved citations drawn at random from the database, with the citation marker"
         " replaced by [CITE]. A citation left unanswered is dropped rather than counted as"
         " background.",
         "Rare intents are oversampled at inverse frequency to the power 0.6, and the epoch with the"
         " best validation macro F1 is kept.",
-        "Measured end to end on one RTX 3090 over every resolved citation in the store, writing to"
-        " the store included.",
+        "Measured end to end on one RTX 3090 over every resolved citation in the database, writing to"
+        " the database included.",
     ]
     page.save(out, 10.95, notes)
 

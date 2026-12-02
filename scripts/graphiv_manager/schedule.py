@@ -23,7 +23,7 @@ import probes
 import snapshot
 import stages
 import stats
-from jobs import ACTIVE, Job, Runner, Step, Store, progress
+from jobs import ACTIVE, Job, Runner, Step, Storage, progress
 from src.core.config import dumps, load_config
 
 LOG = logging.getLogger(__name__)
@@ -53,7 +53,7 @@ class Manager:
 
     def __init__(self, scripts: Path, config: Path, state: Path, python: str) -> None:
         """
-        Reads the config and opens the job store, creating the state directory on first start
+        Reads the config and opens the job storage, creating the state directory on first start
 
         Args:
             scripts: The scripts directory.
@@ -68,9 +68,9 @@ class Manager:
         state.mkdir(parents=True, exist_ok=True)
         self.remote: dict[str, Any] = {}
         self.hub: dict[str, Any] = {}
-        self.store = Store(state / "jobs")
+        self.storage = Storage(state / "jobs")
         self.runner = Runner(
-            self.store,
+            self.storage,
             scripts,
             python,
             config,
@@ -98,7 +98,7 @@ class Manager:
     @property
     def dsn(self) -> str:
         """
-        The store's connection string
+        The database's connection string
         """
         return str(self.cfg["database"]["PG_DEST"])
 
@@ -226,7 +226,7 @@ class Manager:
         Returns:
             The health, the queues, the snapshot, the stages, the jobs and the scripts.
         """
-        jobs = sorted(self.store.jobs.values(), key=lambda j: j.created, reverse=True)
+        jobs = sorted(self.storage.jobs.values(), key=lambda j: j.created, reverse=True)
         held = stats.read(self.state / "stats")
         shot = snapshot.info(self.source)
         checked = self.check()
@@ -267,7 +267,7 @@ class Manager:
         Returns:
             The job id, step index and status, None when it never ran here.
         """
-        for job in sorted(self.store.jobs.values(), key=lambda j: j.created, reverse=True):
+        for job in sorted(self.storage.jobs.values(), key=lambda j: j.created, reverse=True):
             for spot, step in enumerate(job.steps):
                 if step.stage == key and step.status != "pending":
                     return {"job": job.id, "step": spot, "status": step.status, "label": step.label}
@@ -285,7 +285,7 @@ class Manager:
         """
         out = job.to_json()
         if job.status in ("running", "stopping"):
-            said, _ = self.store.tail(job)
+            said, _ = self.storage.tail(job)
             section = said.split("=== ")[-1]
             found = progress(section)
             out["progress"] = list(found) if found else None
@@ -295,19 +295,19 @@ class Manager:
 
     async def refresh_health(self) -> None:
         """
-        Asks the store, both endpoints, the GPU and the disks how they are
+        Asks the database, both endpoints, the GPU and the disks how they are
         """
         ep = self.cfg.get("endpoints", {})
         data = self.cfg.get("dataset", {})
         paths = {
             "State": self.state,
             "Snapshot": self.source.resolve().parent,
-            "PDF store": Path(str(data.get("PDF_PATH", self.state))),
-            "HTML store": Path(str(data.get("HTML_PATH", self.state))),
+            "PDF storage": Path(str(data.get("PDF_PATH", self.state))),
+            "HTML storage": Path(str(data.get("HTML_PATH", self.state))),
             "Export": Path(str(self.cfg.get("export", {}).get("EXPORT_PATH", self.state))),
         }
-        store, llm, embed, card, disk = await asyncio.gather(
-            asyncio.to_thread(probes.store, self.dsn),
+        database, llm, embed, card, disk = await asyncio.gather(
+            asyncio.to_thread(probes.database, self.dsn),
             asyncio.to_thread(
                 probes.models,
                 str(ep.get("PREPROCESS_LLM_ENDPOINT", "")),
@@ -325,7 +325,7 @@ class Manager:
         )
         mine = {self.runner.proc.pid} if self.runner.proc else set()
         self.health = {
-            "store": {"ok": store[0], "note": store[1]},
+            "database": {"ok": database[0], "note": database[1]},
             "llm": {"ok": llm[0], "note": llm[1]},
             "embed": {"ok": embed[0], "note": embed[1]},
             "gpu": card,
@@ -405,7 +405,7 @@ class Manager:
         Returns:
             The job.
         """
-        job = self.store.new(title, steps, start_at, after)
+        job = self.storage.new(title, steps, start_at, after)
         LOG.info("queued %s, %s", job.id, title)
         return job
 
@@ -438,7 +438,7 @@ class Manager:
         """
         fetch = stages.step(stages.BY_KEY["papers.fetch"])
         check = Step(
-            label="Compare the snapshot with the store",
+            label="Compare the snapshot with the database",
             script=stages.BY_KEY["papers.0"].script,
             args=["--dry-run"],
             config=str(self.staged_config()),
@@ -457,7 +457,7 @@ class Manager:
         """
         staged = snapshot.staged(self.source).exists()
         step = Step(
-            label="Compare the snapshot with the store",
+            label="Compare the snapshot with the database",
             script=stages.BY_KEY["papers.0"].script,
             args=["--dry-run"],
             config=str(self.staged_config()) if staged else "",
@@ -489,7 +489,7 @@ class Manager:
         Args:
             job: A job whose one step ran the snapshot stage with --dry-run.
         """
-        said, _ = self.store.tail(job)
+        said, _ = self.storage.tail(job)
         out: dict[str, Any] = {}
         for key, pattern in CHECKED.items():
             found = pattern.findall(said)
@@ -517,7 +517,7 @@ class Manager:
         Returns:
             What happened.
         """
-        job = self.store.jobs.get(job_id)
+        job = self.storage.jobs.get(job_id)
         if job is None:
             return "no such job"
         if job.status in ("running", "stopping") and self.runner.job is job:
@@ -525,7 +525,7 @@ class Manager:
             return "stopping"
         if job.status in ACTIVE:
             job.status, job.reason, job.ended = "cancelled", "taken off the queue", time.time()
-            self.store.save(job)
+            self.storage.save(job)
             return "cancelled"
         return f"already {job.status}"
 
@@ -539,7 +539,7 @@ class Manager:
         Returns:
             What happened.
         """
-        job = self.store.jobs.get(job_id)
+        job = self.storage.jobs.get(job_id)
         if job is None:
             return "no such job"
         if job.status not in ("failed", "blocked", "cancelled", "interrupted"):
@@ -547,7 +547,7 @@ class Manager:
         job.status, job.reason, job.resumed, job.start_at, job.after = "queued", "", True, 0.0, ""
         for step in job.steps[job.current :]:
             step.status, step.note = "pending", ""
-        self.store.save(job)
+        self.storage.save(job)
         return "queued"
 
     # -- the loop
@@ -572,14 +572,14 @@ class Manager:
         touched: set[str] = set()
         for step in job.steps[job.current :]:
             script = named.get(step.script)
-            wanted |= set(script.needs) if script else {"store"}
+            wanted |= set(script.needs) if script else {"database"}
             stage = stages.BY_KEY.get(step.stage)
             if stage is not None:
                 touched |= set(stage.disks)
             elif step.kind == "script":
                 touched |= set(disk)
         names = {
-            "store": "the database",
+            "database": "the database",
             "llm": "the language model",
             "embed": "the embedding model",
         }
@@ -606,20 +606,20 @@ class Manager:
         """
         now = time.time()
         waiting = [
-            j for j in self.store.jobs.values() if j.status in ("queued", "scheduled", "waiting")
+            j for j in self.storage.jobs.values() if j.status in ("queued", "scheduled", "waiting")
         ]
         for job in sorted(waiting, key=lambda j: j.created):
             if job.start_at > now:
                 continue
             if job.after:
-                first = self.store.jobs.get(job.after)
+                first = self.storage.jobs.get(job.after)
                 if first is not None and first.status in ACTIVE:
                     self.mark(job, "waiting", f"waiting for {first.title} to finish")
                     continue
                 if first is not None and first.status not in ("done", "nothing new"):
                     job.status, job.ended = "cancelled", now
                     job.reason = f"{first.title} ended as {first.status}"
-                    self.store.save(job)
+                    self.storage.save(job)
                     continue
             why = self.blocker(job)
             if why:
@@ -639,7 +639,7 @@ class Manager:
         """
         if (job.status, job.reason) != (status, reason):
             job.status, job.reason = status, reason
-            self.store.save(job)
+            self.storage.save(job)
 
     async def loop(self) -> None:
         """
@@ -666,7 +666,7 @@ class Manager:
                         self.record_check(job)
                     await self.refresh_counts()
                     job.after_counts = dict(self.counts)
-                    self.store.save(job)
+                    self.storage.save(job)
                     counted = time.time()
                     if job.status == "done" and not any("--dry-run" in s.args for s in job.steps):
                         asyncio.get_running_loop().create_task(self.refresh_stats())

@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import psycopg
 
 from src.core.config import load_config
-from src.core.embed import EmbeddingEndpoint, embed_documents
+from src.core.embed import HOLDS, EmbeddingEndpoint, embed_documents
 
 
 class Embedder:
@@ -105,8 +105,10 @@ def main() -> None:
     cfg = load_config(str(args.config_path))
     ep = cfg["endpoints"]
     dsn = str(cfg["database"]["PG_DEST"])
-    emb = Embedder(EmbeddingEndpoint.from_config(cfg), parallel=int(ep["EMBEDDING_PARALLEL"]))
-    _ = emb.embed_to_db(dsn, batch=int(ep["EMBEDDING_BATCH"]))
+    endpoint = EmbeddingEndpoint.from_config(cfg)
+    emb = Embedder(endpoint, parallel=int(ep["EMBEDDING_PARALLEL"]))
+    with HOLDS.held(endpoint):
+        _ = emb.embed_to_db(dsn, batch=int(ep["EMBEDDING_BATCH"]))
 
 
 if __name__ == "__main__":

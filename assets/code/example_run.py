@@ -1,5 +1,5 @@
 """
-The one report the poster and the pipeline figure draw, read off its run directory and the store
+The one report the poster and the pipeline figure draw, read off its run directory and the database
 
 Cached in assets/data/example_run.json, since BoundedField is rerun on its areas to count each step
 The rerun is capped at the run's own date, so papers added since cannot change the counts
@@ -164,7 +164,7 @@ def lanes(lineages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def read(config: dict[str, Any]) -> dict[str, Any]:
     """
-    Everything the figures draw about the run, from its files, the store and the rerun
+    Everything the figures draw about the run, from its files, the database and the rerun
 
     Args:
         config: The parsed config.
@@ -264,7 +264,7 @@ def load(config: Path) -> dict[str, Any]:
     The cached run, read and rerun first when there is none
 
     Args:
-        config: The config naming the runs, the store, the graph and the embedding endpoint.
+        config: The config naming the runs, the database, the graph and the embedding endpoint.
 
     Returns:
         The run's numbers as read cached them.

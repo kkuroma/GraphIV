@@ -68,7 +68,7 @@ def titled(ctx: Context, description: str, held: Filter) -> list[Record]:
         held: The filter.
 
     Returns:
-        The papers in the order the store returned them.
+        The papers in the order the database returned them.
     """
     named: list[str] = []
     with psycopg.connect(ctx.dsn) as conn:
@@ -227,7 +227,7 @@ def by_id(ctx: Context, description: str, held: Filter) -> tuple[Record | None, 
         held: The filter.
 
     Returns:
-        The first id the store holds that passes the filter, and the ids it does not hold.
+        The first id the database holds that passes the filter, and the ids it does not hold.
     """
     ids = list(dict.fromkeys(ARXIV.findall(description)))
     records = read_records(ctx.dsn, ids)

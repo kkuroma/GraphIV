@@ -1,5 +1,5 @@
 """
-The BM25 term on a handful of documents, with no store and no graph
+The BM25 term on a handful of documents, with no database and no graph
 """
 
 import numpy as np

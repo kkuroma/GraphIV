@@ -1,7 +1,7 @@
 """
-Scores the survey labeler for its two figures from the store, and caches what it finds
+Scores the survey labeler for its two figures from the database, and caches what it finds
 
-Held-out scores are the store's own survey_probability for those papers, cached in survey.json
+Held-out scores are the database's own survey_probability for those papers, cached in survey.json
 The three-family agreement counts are the 2026-09-15 labeling check, which no file keeps
 """
 
@@ -28,7 +28,7 @@ REVIEW_WORDS = re.compile(
     r"|advances in|progress in|perspectives on|landscape",
     re.I,
 )
-# the threshold the store's own counts and the manager's dashboard use
+# the threshold the database's own counts and the manager's dashboard use
 THRESHOLD = 0.5
 GRID = np.linspace(0.0, 1.0, 201)
 TRIALS = 1000
@@ -97,10 +97,10 @@ def share(w: np.ndarray, mask: np.ndarray, within: np.ndarray) -> float:
 
 def sample(config: Path) -> dict[str, Any]:
     """
-    The labeled papers, their pile weights, and the store's score for each
+    The labeled papers, their pile weights, and the database's score for each
 
     Args:
-        config: The config naming the store and the survey model's directory.
+        config: The config naming the database and the survey model's directory.
 
     Returns:
         The labels, the weights, the scores, the held-out mask and the pile sizes.
@@ -220,7 +220,7 @@ def load(config: Path) -> dict[str, Any]:
     Scores the held-out papers on whatever the cache does not hold yet
 
     Args:
-        config: The config naming the store and the survey model's directory.
+        config: The config naming the database and the survey model's directory.
 
     Returns:
         What score and compare return, together.

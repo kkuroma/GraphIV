@@ -1,13 +1,15 @@
 {
   description = "GraphIV";
   inputs.nixpkgs.url = "github:nixos/nixpkgs/34ca302a9572963c02e385c056be37c85ff51b77";
-  outputs = { self, nixpkgs }:
+  # the package's own nixpkgs, which a host's follows never replaces
+  inputs.nixpkgs-python.url = "github:nixos/nixpkgs/b758f1622588b4d5ce019971748a68be80e5943c";
+  outputs = { self, nixpkgs, nixpkgs-python }:
   let
     system = "x86_64-linux";
     pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
     lib = nixpkgs.lib;
 
-    # Postgres 17 with pgvector — the SINGLE project store (metadata + citations + embeddings +
+    # Postgres 17 with pgvector — the SINGLE project database (metadata + citations + embeddings +
     # topic tree). Launched from THIS flake (not the global systemd service): a user-owned cluster
     # over a PROJECT-LOCAL unix socket, so it needs no password (peer auth) and never clashes with
     # any global postgres on :5432.
@@ -64,10 +66,9 @@
       ${pgEnv}
       exec ${pgWithVec}/bin/psql -h "$PGHOST" -p "$PGPORT" -d "$PGDATABASE" "$@"
     '';
-    overlay = final: _: {
-      graphiv = final.callPackage ./nix/package.nix { };
-    };
-    graphiv = pkgs.callPackage ./nix/package.nix { };
+    # the venv records its interpreter's store path, so a host update must not change the python
+    graphiv = (import nixpkgs-python { inherit system; }).callPackage ./nix/package.nix { };
+    overlay = _: _: { inherit graphiv; };
 
     # the module on a bare host, enough to read its options and the config it writes
     probe = lib.nixosSystem {

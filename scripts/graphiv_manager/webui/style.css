@@ -161,8 +161,8 @@
 }
 
 :root {
-  --ui: 'Inter', ui-sans-serif, system-ui, 'Segoe UI', Helvetica, sans-serif;
-  --read: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --ui: 'Google Sans Flex', 'Google Sans', ui-sans-serif, system-ui, 'Segoe UI', Helvetica, sans-serif;
+  --read: var(--ui);
   --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --measure: 70ch;
   --gutter: 20px;
@@ -243,7 +243,7 @@ a:hover { text-decoration-thickness: 2px; }
 .dom-papers { --c1: var(--sky); --c2: var(--secondary); }
 .dom-tree { --c1: var(--green); --c2: var(--sky); }
 .dom-cite { --c1: var(--secondary); --c2: var(--primary); }
-.dom-store { --c1: var(--yellow); --c2: var(--primary); }
+.dom-database { --c1: var(--yellow); --c2: var(--primary); }
 
 body { background: var(--base); }
 .chip { padding: 2px 9px; border-radius: 9999px; border: 1px solid var(--surface1); background: var(--surface0); font-size: 11.5px; white-space: nowrap; }
@@ -668,3 +668,27 @@ b, strong { font-weight: 650; }
 @media (max-width: 1100px) { .cfg-cols { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .cfg-row { grid-template-columns: 1fr 28px; } .cfg-in { grid-column: 1; } .cfg-act { grid-row: 1; grid-column: 2; } }
 .cfg-group .rh::before { display: none; }
+
+/* the run manager */
+.seg .d-private { --c1: var(--primary); }
+.seg .d-public { --c1: var(--sky); }
+.runs-h { font-family: var(--ui); font-size: 15px; font-weight: 600; margin: 22px 0 10px; display: flex; align-items: center; gap: 8px; }
+.runs-h:first-of-type { margin-top: 4px; }
+/* the run column takes what the others leave, and its question line ends in an ellipsis */
+.runs td.rt { width: 100%; max-width: 0; }
+.runs .rt b { font-weight: 600; }
+.runs .rt .chip { margin-left: 8px; font-size: 10.5px; padding: 1px 7px; vertical-align: 1px; }
+.runs .q1 { margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.runs .st { white-space: nowrap; }
+.runs .st .led { margin-right: 7px; }
+.runs .acts { text-align: right; white-space: nowrap; }
+.runs td:not(.rt) { white-space: nowrap; }
+.runs .acts .btn { margin: 2px 0 2px 5px; }
+.runs tr.hid td { opacity: .62; }
+.runs th.r { text-align: right; }
+.runs-note { margin-top: 14px; }
+.warnbox { padding: 10px 14px; margin-bottom: 14px; border-radius: 10px; font-size: 13px; color: var(--red); border: 1px solid color-mix(in oklab, var(--red) 40%, var(--line)); background: color-mix(in oklab, var(--red) 8%, transparent); }
+.runs-h .count { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; color: var(--primary); background: color-mix(in oklab, var(--primary) 16%, transparent); }
+.runs td.tech { white-space: nowrap; }
+.runs td.num, .runs th.r { text-align: right; padding-right: 22px; }
+.runs a.btn { text-decoration: none; }

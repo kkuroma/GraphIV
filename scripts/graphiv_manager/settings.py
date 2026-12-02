@@ -13,6 +13,7 @@ import os
 import re
 import socket
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ import psycopg
 
 import probes
 from src.core.config import dumps, load_config, override_path
-from src.core.embed import EmbeddingEndpoint, embed_documents, post
+from src.core.embed import HOLDS, EmbeddingEndpoint, embed_documents, post
 
 SCHEMA_ENV = "GRAPHIV_CONFIG_SCHEMA"
 SECRET = re.compile(r"_API_KEY$")
@@ -415,9 +416,14 @@ def probe(
             if not ok:
                 out.append(f"{name}: {said}")
     if any(s == "endpoints" and k.startswith("EMBEDDING_") for s, k in changed):
-        said = same_space(EmbeddingEndpoint.from_config(after), str(after["database"]["PG_DEST"]))
-        if said:
-            out.append(f"embedding: {said}")
+        endpoint = EmbeddingEndpoint.from_config(after)
+        # each embedder is checked on its own, so a working fallback cannot hide a broken first one
+        with HOLDS.held(endpoint):
+            for url in filter(None, (endpoint.url, endpoint.fallback)):
+                one = replace(endpoint, url=url, fallback="")
+                said = same_space(one, str(after["database"]["PG_DEST"]))
+                if said:
+                    out.append(f"embedding at {url}: {said}")
     for section, key in sorted(changed):
         value = at(after, section)[key]
         if (
@@ -433,11 +439,11 @@ def probe(
 
 def same_space(endpoint: EmbeddingEndpoint, dsn: str) -> str:
     """
-    Whether an embedding endpoint puts a stored paper where the store has it
+    Whether an embedding endpoint puts a stored paper where the database has it
 
     Args:
         endpoint: The endpoint the save would set.
-        dsn: The store.
+        dsn: The database.
 
     Returns:
         What is wrong, empty when it tokenizes and the shortest stored paper re-embeds in place.
@@ -454,9 +460,9 @@ def same_space(endpoint: EmbeddingEndpoint, dsn: str) -> str:
                 (PROBE_PAPERS,),
             ).fetchall()
     except psycopg.Error as err:
-        return f"the store did not answer: {err}"[:200]
+        return f"the database did not answer: {err}"[:200]
     if not rows:
-        return "the store has no embedded paper to compare against"
+        return "the database has no embedded paper to compare against"
     title, abstract, stored = min(rows, key=lambda r: len(r[1] or ""))
     try:
         fresh = embed_documents(endpoint, [f"Title: {title or ''}\nAbstract: {abstract or ''}"])[0]
@@ -464,7 +470,7 @@ def same_space(endpoint: EmbeddingEndpoint, dsn: str) -> str:
         return f"no embedding from {endpoint.url}: {err}"[:200]
     kept = [float(x) for x in str(stored).strip("[]").split(",")]
     if len(kept) != len(fresh):
-        return f"{len(fresh)} dimensions against the store's {len(kept)}"
+        return f"{len(fresh)} dimensions against the database's {len(kept)}"
     cosine = sum(a * b for a, b in zip(kept, fresh, strict=True)) / (
         math.sqrt(sum(a * a for a in kept)) or 1.0
     )

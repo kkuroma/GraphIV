@@ -138,7 +138,7 @@ ANC = 0.0
 
 | Footnote | |
 | --- | --- |
-| Pools | Every retriever's top `POOL` is exact cosine over its own `corpus.npy`, never the store's HNSW index |
+| Pools | Every retriever's top `POOL` is exact cosine over its own `corpus.npy`, never the database's HNSW index |
 | Corpus | ScholarCatalyst has every ranking cut to its corpus before the 1,000-paper cut |
 | GAR | The three variants step every case together and share one score cache, and `src/methods/gar.py` matches `pyterrier_adaptive` ranking for ranking on the same scores |
 | Promote | `scripts.tune --promote` refuses a recipe whose POOL differs from `COSINE_LIMIT`, since the server does not read POOL yet |

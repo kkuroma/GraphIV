@@ -1,7 +1,7 @@
 """
-Where one paper's full text sits on disk, fetched from arXiv when the store never had it
+Where one paper's full text sits on disk, fetched from arXiv when the database never had it
 
-A fetched paper lands in the corpus itself, under the YYMM directory the bulk store uses
+A fetched paper lands in the corpus itself, under the YYMM directory the bulk storage uses
 The wait between requests blocks the calling thread, which is a tool worker and not the loop
 """
 
@@ -67,7 +67,7 @@ def html_path(root: Path, arxiv_id: str) -> Path | None:
     Where one paper's html would sit under one root
 
     Args:
-        root: An html store root.
+        root: An html storage root.
         arxiv_id: The paper.
 
     Returns:
@@ -81,11 +81,11 @@ def newest_pdf(root: Path, arxiv_id: str) -> Path | None:
     """
     The highest version of one paper's pdf under one root
 
-    The bulk store names a file after the version it downloaded and a fetched copy carries none,
+    The bulk storage names a file after the version it downloaded and a fetched copy carries none,
     so both spellings are looked for.
 
     Args:
-        root: A pdf store root.
+        root: A pdf storage root.
         arxiv_id: The paper.
 
     Returns:
@@ -135,7 +135,7 @@ def fetch_html(corpus: Path, arxiv_id: str) -> Path | None:
     One paper's html from ar5iv or arxiv.org, written into the corpus
 
     Args:
-        corpus: The html store root, which this writes into.
+        corpus: The html storage root, which this writes into.
         arxiv_id: The paper.
 
     Returns:
@@ -159,7 +159,7 @@ def fetch_pdf(corpus: Path, arxiv_id: str) -> Path | None:
     One paper's pdf from arxiv.org, written into the corpus
 
     Args:
-        corpus: The pdf store root, which this writes into.
+        corpus: The pdf storage root, which this writes into.
         arxiv_id: The paper.
 
     Returns:
@@ -183,7 +183,7 @@ def html_file(corpus: Path, arxiv_id: str, fetch: bool = False) -> Path | None:
     One paper's html, from the corpus and then arXiv
 
     Args:
-        corpus: The html store root.
+        corpus: The html storage root.
         arxiv_id: The paper.
         fetch: Whether a miss may reach the network.
 
@@ -201,7 +201,7 @@ def pdf_file(corpus: Path, arxiv_id: str, fetch: bool = False) -> Path | None:
     One paper's pdf, from the corpus and then arXiv
 
     Args:
-        corpus: The pdf store root.
+        corpus: The pdf storage root.
         arxiv_id: The paper.
         fetch: Whether a miss may reach the network.
 

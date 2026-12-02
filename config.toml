@@ -2,7 +2,7 @@
 
 # Database
 [database]
-PG_DEST = "host=.pg port=5433 dbname=arxivkg" # connection string of the store
+PG_DEST = "host=.pg port=5433 dbname=arxivkg" # connection string of the database
 
 # Source URLs
 [source]
@@ -32,6 +32,9 @@ GRAPH_PATH = "data/citation_graph_export.npy" # citation graph export
 HOST = "127.0.0.1" # address both servers bind
 API_PORT = 6767 # port of the tool server
 FRONTEND_PORT = 6969 # port of the dashboard
+PUBLIC_PORT = 42069 # port of the public tool server (0 means none)
+ADMIN_PORT = 6769 # loopback port the manager reaches the private server on (0 means none)
+PUBLIC_ADMIN_PORT = 6967 # loopback port the manager reaches the public server on (0 means none)
 ALLOWED_HOSTS = [] # hosts the HTTP transport answers to (empty means loopback only)
 RECIPE_PATH = "retrieval_recipes" # directory of the mode recipes
 RUNS_PATH = "data/runs" # where each report is written
@@ -75,6 +78,8 @@ QUERY_CACHE = "data/cache/queries" # benchmark questions cached by input
 # Model Endpoints
 [endpoints]
 EMBEDDING_ENDPOINT = "http://127.0.0.1:11434/embedding/nomic-embed-text-v2-moe" # embedding endpoint
+EMBEDDING_FALLBACK = "http://metatron:11434/embedding/nomic-embed-text-v2-moe" # embedding endpoint when the first is down (empty means none)
+EMBEDDING_UNLOAD = "http://127.0.0.1:11434/embeddings/unload" # route unloading the first embedder once no call uses it (empty means never)
 EMBEDDING_API_KEY = "" # embedding endpoint key (empty means none)
 EMBEDDING_NAME = "nomic-embed-text-v2-moe" # embedding model
 EMBEDDING_PARALLEL = 1 # embedding batches in flight

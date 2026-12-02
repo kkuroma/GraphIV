@@ -823,6 +823,7 @@ function wireGraph() {
 function checkTab() {
   const c = run.check || {};
   const faults = (c.faults || []).map((f) => `<li><b>${esc(f.kind)}</b>${f.where ? ` <code>${esc(f.where)}</code>` : ""}: ${esc(f.line)}</li>`).join("");
+  if (!run.saved) return `<div class="prose"><p><span class="chip">not saved yet</span> No report has been checked in this run.</p></div>`;
   return `<div class="prose"><p><span class="chip ${c.passed ? "ok" : "warn"}">${c.passed ? "passed" : unverified(faultGroups().length)}</span> ${c.markers || 0} citation markers.</p>
     <p class="dim">The check is mechanical: every marker names a paragraph a read returned, every quote sits in that paragraph, every paper cited in the body was read, and every line stating a finding carries a marker or is labeled as inference.</p>
     ${faults ? `<ul>${faults}</ul>` : ""}</div>`;
@@ -836,7 +837,7 @@ function showRun(tab) {
   document.getElementById("view").innerHTML = `
     <header class="runhead"><a class="back" href="#/">&larr; Library</a>
       <h1>${esc(asked(run.question))}</h1>
-      <div class="meta"><span class="chip ${c.passed ? "ok" : "warn"}">${c.passed ? "checked" : unverified(faultGroups().length)}</span>
+      <div class="meta">${run.saved ? `<span class="chip ${c.passed ? "ok" : "warn"}">${c.passed ? "checked" : unverified(faultGroups().length)}</span>` : '<span class="chip">not saved yet</span>'}
         <span class="chip">${duration(run.seconds)}</span><span class="chip">${Object.keys(run.papers || {}).length} papers read</span>
         <span class="chip">${quotes} quotes</span><span class="byline">${esc(when(run.saved))}</span></div>
     </header>

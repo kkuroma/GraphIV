@@ -39,5 +39,5 @@ A block is a finding, an inference, an open area, or a table, coverage or poset 
 
 `contract` adds one fault to a deep report missing a table, its coverage, a poset, three findings citing the poset's sentences, or an open area, at the path of a new section.
 `patch` applies a writer's fix by path, so a failed check costs only the fields it named.
-`render` draws every table and poset the session made, the unplaced ones under Also from this study, and the further reading from the store.
+`render` draws every table and poset the session made, the unplaced ones under Also from this study, and the further reading from the database.
 It puts each marker beside the name of the paper it quotes when the text names it, and at the end of the sentence otherwise.

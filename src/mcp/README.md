@@ -5,7 +5,7 @@ The agent owns the loop and writes the report, and the server holds the corpus, 
 
 ```
 server.py      start_session and the six tools, their docstrings as the agent reads them, both transports
-context.py     the store, the graph, a pipeline per mode and the model, opened once
+context.py     the database, the graph, a pipeline per mode and the model, opened once
 papers.py      the paper record every tool returns, and the filter every lookup takes
 search.py      search_papers: BoundedField from a question or a paper
 recall.py      recall_paper: one paper from a description, or none
@@ -13,7 +13,10 @@ read.py        read_paper: the sentences a question needs, or a schema's typed f
 citations.py   list_citations, and the newer papers arguing with a table's papers
 graph.py       the citation graph among a run's papers, which save_report stores for the webui's timeline
 lineages.py    trace_lineages: the poset of citations with an intent among a field's past and present
-runs.py        the run: its effort, every call, every quote under its label, its tables and draft
+runs.py        the run under its uuid: its effort, every call, every quote under its label, its tables and draft
+admin.py       the loopback listener the manager lists, reads and ends runs on
+relay.py       the public server's model, which hands every prompt back to the caller
+local.py       the caller's stdio server, answering a public server's prompts with the caller's own CLI
 dashboard.py   the read-only routes the webui fetches runs from
 skills/        the agent's skills, one directory each, in the SKILL.md format
 prompts/       every prompt the tools send to the model, one markdown file each
@@ -22,8 +25,9 @@ prompts/       every prompt the tools send to the model, one markdown file each
 ## Running it
 
 ```sh
-uv run python scripts/serve.py --http --role api         # the tools
-uv run python scripts/serve.py --http --role frontend    # the webui over saved runs
+uv run python scripts/mcp/serve-private.py --http --role api       # the tools
+uv run python scripts/mcp/serve-private.py --http --role frontend  # the webui over saved runs
+uv run python scripts/mcp/serve-public.py --port 8799              # the tools with no model, writing nothing
 ```
 
 A run opens on `start_session`, which issues its id, fixes its effort and searches the question word for word, over all years and the last two.
@@ -72,9 +76,9 @@ The output limits are raised so a long `read_paper` reply reaches the agent whol
 ## Connecting Claude Code
 
 ```sh
-claude mcp add --scope user --transport http graphiv https://graphiv.zaphkiel/mcp
+claude mcp add --scope user --transport http graphiv https://graphiv-mcp.metatron/mcp
 ```
 
 The api answers only the hosts in `ALLOWED_HOSTS`, so a loopback url gets a 421.
 The four skill directories go under `~/.claude/skills`, and `/graphiv-research <question>` starts a report.
-A `PostToolUse` hook on `mcp__graphiv__save_report` writes the transcript into the saved run as `session.json`, and zaphkiel's is in `home/dev/claude.nix` of the nixos configs.
+A `PostToolUse` hook on `mcp__graphiv__save_report` writes the transcript into the saved run as `session.json`, and the desktops' is in `home/desktop/claude.nix` of the nixos configs, writing under `/Vault/graphiv/runs` of the machine it runs on.

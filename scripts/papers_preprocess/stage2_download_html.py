@@ -116,7 +116,7 @@ class HTMLDownloader:
     def __init__(self, path: str, base_url: str, fallback_url: str, rate: float) -> None:
         """
         Args:
-            path: root of the local HTML store.
+            path: root of the local HTML storage.
             base_url: arxiv.org HTML prefix.
             fallback_url: ar5iv HTML prefix.
             rate: permits per second across all workers.

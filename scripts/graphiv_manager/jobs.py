@@ -104,14 +104,14 @@ class Job:
         return Job(steps=steps, **raw)
 
 
-class Store:
+class Storage:
     """
     One directory per job holding job.json and the log every step appends to
     """
 
     def __init__(self, root: Path) -> None:
         """
-        Opens the store, marking any job a dead manager left running as interrupted
+        Opens the storage, marking any job a dead manager left running as interrupted
 
         Args:
             root: The jobs directory.
@@ -294,7 +294,7 @@ class Runner:
 
     def __init__(
         self,
-        store: Store,
+        storage: Storage,
         root: Path,
         python: str,
         config: Path,
@@ -307,7 +307,7 @@ class Runner:
         Holds what every step is launched with
 
         Args:
-            store: Where jobs live.
+            storage: Where jobs live.
             root: The directory scripts are named relative to, which is also the working directory.
             python: The interpreter every script runs under.
             config: The config.toml every script is handed.
@@ -316,7 +316,7 @@ class Runner:
             finished: Called with each step and what it printed once it exits zero.
             grace: Seconds to wait after SIGINT, then after SIGTERM.
         """
-        self.store = store
+        self.storage = storage
         self.root = root
         self.python = python
         self.config = config
@@ -342,13 +342,13 @@ class Runner:
         self.job, self.stopping, self.halted = job, False, "cancelled"
         self.halt.clear()
         job.status, job.reason = "running", ""
-        self.store.save(job)
-        log = self.store.log(job)
+        self.storage.save(job)
+        log = self.storage.log(job)
         log.parent.mkdir(parents=True, exist_ok=True)
         while job.current < len(job.steps):
             step = job.steps[job.current]
             step.status, step.started, step.code, step.note = "running", time.time(), None, ""
-            self.store.save(job)
+            self.storage.save(job)
             start = log.stat().st_size if log.exists() else 0
             with log.open("ab") as fh:
                 _ = fh.write(f"\n=== {step.label} ===\n".encode())
@@ -374,17 +374,17 @@ class Runner:
                 self.finished(step, said)
             if step.gate and nothing_new(said):
                 job.status = "nothing new"
-                job.reason = "the snapshot holds no paper the store is missing"
+                job.reason = "the snapshot holds no paper the database is missing"
                 for rest in job.steps[job.current + 1 :]:
                     rest.status = "skipped"
                 job.current = len(job.steps)
                 break
             job.current += 1
-            self.store.save(job)
+            self.storage.save(job)
         else:
             job.status = "done"
         job.ended = time.time()
-        self.store.save(job)
+        self.storage.save(job)
         self.job, self.proc = None, None
 
     async def step(self, job: Job, step: Step, log: Path) -> int:
@@ -435,7 +435,7 @@ class Runner:
             )
             os.sched_setaffinity(0, self.cpus)
             job.pid = self.proc.pid
-            self.store.save(job)
+            self.storage.save(job)
             code = await self.proc.wait()
         job.resumed = False
         return code
@@ -456,7 +456,7 @@ class Runner:
         self.stopping = True
         if self.job is not None:
             self.job.status = "stopping"
-            self.store.save(self.job)
+            self.storage.save(self.job)
         for sent, wait in ((signal.SIGINT, self.grace[0]), (signal.SIGTERM, self.grace[1])):
             group(proc.pid, sent)
             try:

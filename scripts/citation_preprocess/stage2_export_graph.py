@@ -26,13 +26,12 @@ def main() -> None:
     """
     ap = argparse.ArgumentParser()
     _ = ap.add_argument("--config_path", default="config.toml")
-    _ = ap.add_argument("--out", default="")
     args = ap.parse_args()
 
     # 1) Read the config
     cfg = load_config(str(args.config_path))
     dsn = str(cfg["database"]["PG_DEST"])
-    out = Path(str(args.out) or str(cfg["dataset"]["GRAPH_PATH"]))
+    out = Path(str(cfg["dataset"]["GRAPH_PATH"]))
 
     with psycopg.connect(dsn) as conn:
         # 2) Read every paper and the columns a ranking reads at query time

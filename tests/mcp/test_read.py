@@ -1,5 +1,5 @@
 """
-The reader's checks on a schema and on each typed answer, with no model and no store
+The reader's checks on a schema and on each typed answer, with no model and no database
 """
 
 import pytest

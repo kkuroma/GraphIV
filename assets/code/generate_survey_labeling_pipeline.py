@@ -193,7 +193,7 @@ def draw(data: dict[str, Any], total: int, reviews: int, out: Path) -> None:
         f" answered {answered} of them.",
         "Cross-entropy with reviews weighted 2.89, and AdamW at learning rate 4.0e-5 with a linear"
         " warmup over 14.5% of the steps.",
-        f"Measured end to end on one RTX 3090 over a {RATE[0]:,}-paper update, writing to the store"
+        f"Measured end to end on one RTX 3090 over a {RATE[0]:,}-paper update, writing to the database"
         " included.",
     ]
     page.save(out, 10.95, notes)

@@ -1,7 +1,7 @@
 """
 The one shape every tool hands a paper back in, and the filter every lookup takes
 
-A filter is applied in the store before ranking, so an excluded paper can never come back
+A filter is applied in the database before ranking, so an excluded paper can never come back
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ class Record(BaseModel):
         The first author's surname in plain letters, which labels this paper's quotes
 
         Returns:
-            The surname, or Paper when the store lists no author.
+            The surname, or Paper when the database lists no author.
         """
         first = next((n.strip() for n in re.split(r",|\band\b", self.authors) if n.strip()), "")
         last = first.split()[-1] if first else ""
@@ -118,7 +118,7 @@ def clean(text: str | None) -> str:
     Text with its whitespace collapsed and TeX accent commands reduced to their letter
 
     Args:
-        text: Raw store text.
+        text: Raw database text.
 
     Returns:
         One line.
@@ -136,7 +136,7 @@ def read_records(dsn: str, arxiv_ids: list[str]) -> dict[str, Record]:
         arxiv_ids: The papers.
 
     Returns:
-        One record per id the store holds.
+        One record per id the database holds.
     """
     if not arxiv_ids:
         return {}

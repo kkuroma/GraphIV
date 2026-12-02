@@ -18,8 +18,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-# one-time training work, which is run by hand and never from a page
-SKIP = {"citation_labeler", "graphiv_manager", "__pycache__"}
+# the manager and the MCP servers, which run as units and are never a job
+SERVERS = {"graphiv_manager", "mcp"}
+# training run by hand, never from a page
+SKIP = SERVERS | {"citation_labeler", "__pycache__"}
 HIDDEN = {"-h", "--help", "--config_path"}
 FLAG = re.compile(r"^\s{2}(--?[\w-]+)(?:,\s*(--[\w-]+))?(?: ([A-Z_]+))?(?:\s{2,}(.*))?$")
 HELP_SECONDS = 180.0
@@ -74,9 +76,9 @@ def needs(source: str) -> list[str]:
         source: The script.
 
     Returns:
-        A subset of store, gpu, llm and embed.
+        A subset of database, gpu, llm and embed.
     """
-    out = ["store"] if "PG_DEST" in source else []
+    out = ["database"] if "PG_DEST" in source else []
     if re.search(r"^\s*(import|from) (torch|transformers)\b", source, re.MULTILINE):
         out.append("gpu")
     if "LLM_ENDPOINT" in source or "LABELER_APE_MODEL" in source:

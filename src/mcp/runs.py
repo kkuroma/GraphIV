@@ -1,18 +1,18 @@
 """
 The server's own record of a run: every call with its arguments, reply and timing, and the reads
 
-A run opens on start_session, which issues its id and fixes its effort, and stays open after saving
+A run opens on start_session, which issues its id, and its directory carries that id as its name
 Its state is written to state.json on every call, so a restart of the server loses nothing
 """
 
 from __future__ import annotations
 
+import copy
 import json
-import re
-import secrets
 import threading
 import time
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -22,8 +22,9 @@ from pydantic import BaseModel
 from src.mcp.papers import Record
 from src.report.check import ARXIV
 
-SLUG_WORDS = 8
 STATE = "state.json"
+# a hidden run keeps its files under its id and this suffix, out of the library and of find
+HIDDEN = ".hidden"
 
 
 class Evidence(BaseModel):
@@ -69,8 +70,27 @@ class Run:
     forward: list[str] = field(default_factory=list)
     # the papers a deep run's first poset argues with most that it had not read, frozen there
     argued: list[str] = field(default_factory=list)
+    # ended from the manager, after which a call is refused and nothing is written
+    ended: bool = False
+    # the last report drawn, its check and when, which a public run keeps in memory alone
+    report: str = ""
+    checked: dict[str, Any] = field(default_factory=dict)
+    saved: str = ""
     folder: Path | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def fork(self) -> Run:
+        """
+        A deep copy a trial call can change without touching the run
+
+        Returns:
+            The copy, with its own lock and no folder, so nothing it does is written.
+        """
+        own = {"lock", "folder"}
+        kept = {
+            f.name: copy.deepcopy(getattr(self, f.name)) for f in fields(self) if f.name not in own
+        }
+        return Run(**kept)
 
     def log(self, tool: str, args: dict[str, Any], reply: str, began: float) -> None:
         """
@@ -121,6 +141,8 @@ class Run:
             "question": self.question,
             "effort": self.effort,
             "started": self.started,
+            "last": self.last,
+            "ended": self.ended,
             "calls": self.calls,
             "evidence": {m: e.model_dump() for m, e in self.evidence.items()},
             "papers": {a: r.model_dump(mode="json") for a, r in self.papers.items()},
@@ -136,11 +158,20 @@ class Run:
 
     def persist(self) -> None:
         """
-        Writes the run's state into its directory, when it has one
+        Writes the run's state into its directory, when it has one and the run was not ended
         """
-        if self.folder is not None:
+        if self.folder is not None and not self.ended:
             self.folder.mkdir(parents=True, exist_ok=True)
             (self.folder / STATE).write_text(json.dumps(self.state()), encoding="utf-8")
+
+    def end(self) -> None:
+        """
+        Ends the run, writing that once into a directory still there and never creating one
+        """
+        with self.lock:
+            self.ended = True
+            if self.folder is not None and self.folder.is_dir():
+                (self.folder / STATE).write_text(json.dumps(self.state()), encoding="utf-8")
 
     def keep(self, evidence: Evidence, key: str) -> str:
         """
@@ -172,7 +203,7 @@ class Run:
         Args:
             citer: The citing paper.
             cited: The cited paper.
-            sentence: The sentence, as the store holds it.
+            sentence: The sentence, as the database holds it.
             key: The citing paper's first author surname.
 
         Returns:
@@ -275,7 +306,7 @@ GUARD = threading.Lock()
 
 def start(root: Path | None, title: str, effort: str = "quick") -> Run:
     """
-    Opens a run under a fresh id, in its own directory when the server may write
+    Opens a run under a fresh id, in a directory of that name when the server may write
 
     Args:
         root: The runs directory, None on a read-only server.
@@ -286,12 +317,10 @@ def start(root: Path | None, title: str, effort: str = "quick") -> Run:
         The run.
     """
     with GUARD:
-        session = f"s-{secrets.token_hex(4)}"
-        while session in RUNS:
-            session = f"s-{secrets.token_hex(4)}"
+        session = str(uuid.uuid4())
         run = Run(session=session, title=title.strip(), effort=effort)
         if root is not None:
-            run.folder = root / slug(title, datetime.now())
+            run.folder = root / session
         run.persist()
         RUNS[session] = run
         return run
@@ -314,7 +343,8 @@ def restore(folder: Path) -> Run:
         question=data.get("question", ""),
         effort=data.get("effort", "quick"),
         started=float(data["started"]),
-        last=time.time(),
+        last=float(data.get("last", data["started"])),
+        ended=bool(data.get("ended", False)),
         calls=data.get("calls", []),
         evidence={m: Evidence.model_validate(e) for m, e in data.get("evidence", {}).items()},
         papers={a: Record.model_validate(r) for a, r in data.get("papers", {}).items()},
@@ -343,28 +373,49 @@ def find(root: Path | None, session: str) -> Run | None:
     """
     with GUARD:
         held = RUNS.get(session)
-        if held is None and root is not None and root.is_dir():
-            for state in root.glob(f"*/{STATE}"):
-                if json.loads(state.read_text(encoding="utf-8")).get("session") == session:
-                    held = restore(state.parent)
-                    RUNS[session] = held
-                    break
+        kept = root / session if root is not None and is_id(session) else None
+        if held is None and kept is not None and (kept / STATE).is_file():
+            held = restore(kept)
+            RUNS[session] = held
         return held
 
 
-def slug(question: str, when: datetime) -> str:
+def is_id(name: str) -> bool:
     """
-    A run directory name from its date and question
+    Whether a name is a run id as start issues it, which is also all a run directory may be called
 
     Args:
-        question: What the run studies.
-        when: When it opened.
+        name: The name.
 
     Returns:
-        The name.
+        True for a lowercase uuid.
     """
-    words = re.findall(r"[a-z0-9]+", question.lower())[:SLUG_WORDS]
-    return f"{when:%Y-%m-%d-%H%M%S}-{'-'.join(words) or 'report'}"
+    try:
+        return str(uuid.UUID(name)) == name
+    except ValueError:
+        return False
+
+
+def adopt(root: Path) -> None:
+    """
+    Renames each run directory that is not yet named by an id, and writes that id into its state
+
+    Args:
+        root: The runs directory.
+    """
+    if not root.is_dir():
+        return
+    for found in sorted(root.iterdir()):
+        hidden = found.name.endswith(HIDDEN)
+        if not found.is_dir() or is_id(found.name.removesuffix(HIDDEN)):
+            continue
+        session = str(uuid.uuid4())
+        state = found / STATE
+        if state.is_file():
+            data = json.loads(state.read_text(encoding="utf-8"))
+            data["session"] = session
+            _ = state.write_text(json.dumps(data), encoding="utf-8")
+        _ = found.rename(root / (session + (HIDDEN if hidden else "")))
 
 
 def write(
@@ -391,14 +442,20 @@ def write(
     """
     when = datetime.now()
     if run.folder is None:
-        run.folder = root / slug(question, when)
+        run.folder = root / run.session
     out = run.folder
     out.mkdir(parents=True, exist_ok=True)
     opening = f"> **TL;DR** {tldr}\n\n" if tldr else ""
     (out / "report.md").write_text(opening + markdown, encoding="utf-8")
     if run.draft is not None:
         (out / "report.json").write_text(json.dumps(run.draft, indent=1), encoding="utf-8")
+    run.report, run.checked, run.saved = (
+        opening + markdown,
+        verdict,
+        when.isoformat(timespec="seconds"),
+    )
     payload = {
+        "title": run.title,
         "question": question,
         "tldr": tldr,
         "saved": when.isoformat(timespec="seconds"),

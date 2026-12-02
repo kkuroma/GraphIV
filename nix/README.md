@@ -18,7 +18,7 @@ Every Python dependency comes from `uv.lock`, the same file the dev shell's `.ve
 | Wrapper | Runs |
 | --- | --- |
 | `bin/graphiv-sync` | `uv sync --frozen --no-install-project` into `GRAPHIV_VENV`, on the package's own `python313` |
-| `bin/graphiv-serve` | `scripts/serve.py` on that venv |
+| `bin/graphiv-serve` | `scripts/mcp/serve-private.py` on that venv |
 | `bin/graphiv-manager` | `scripts/graphiv_manager/main.py` on that venv |
 
 `GRAPHIV_VENV` defaults to `$XDG_STATE_HOME/graphiv/venv`, and the module sets it to `venvDir`.
@@ -52,21 +52,24 @@ A key the module does not declare fails evaluation, and `nix flake check` holds 
 | --- | --- | --- |
 | `graphiv-pg` | Socket only | The cluster, one postmaster of its own |
 | `graphiv-venv` | | A oneshot running `graphiv-sync` into `venvDir`, which every unit below requires |
-| `graphiv-api` | `serve.API_PORT`, 6767 | The six tools, the store, the graph export |
+| `graphiv-api` | `serve.API_PORT`, 6767 | The six tools, the database, the graph export |
+| `graphiv-public` | `serve.PUBLIC_PORT` | The six tools with no model, every prompt handed back to the caller, when `public.enable` is set |
 | `graphiv-frontend` | `serve.FRONTEND_PORT`, 6969 | The dashboard, from a second process registering no tools |
 | `graphiv-manager` | `manager.PORT`, 6868 | The snapshot fetch and every preprocess stage, on the GPU |
-| `graphiv-graph` | | A path unit restarting the api when the graph export is rewritten |
-| `graphiv-config` | | A path unit restarting the api and the frontend when the config override is rewritten |
+| `graphiv-graph` | | A path unit restarting both tool servers when the graph export is rewritten |
+| `graphiv-config` | | A path unit restarting every server when the config override is rewritten |
 
-The frontend opens neither the store nor the graph export, so it cannot reach the corpus.
-The manager writes the store and the corpus, so it belongs on a private vhost only.
+The frontend opens neither the database nor the graph export, so it cannot reach the corpus.
+The manager writes the database and the corpus, so it belongs on a private vhost only.
+The api and the public server also listen on 127.0.0.1 at `serve.ADMIN_PORT` and `serve.PUBLIC_ADMIN_PORT` when set, which is where the manager ends their runs.
+The package also carries `graphiv-local`, the stdio server a caller runs to answer the public server's prompts with their own CLI.
 
 `stateDir` and `dataDir` are the layout, and every path in `settings` defaults under one of them:
 
 ```
 <stateDir>/venv          the venv uv fills from uv.lock, torch and its CUDA wheels included
 <stateDir>/data          the snapshot, the models, the graph export and the cluster
-<stateDir>/data/export   the manager's store dumps and Parquet releases
+<stateDir>/data/export   the manager's database dumps and Parquet releases
 <stateDir>/data/arxiv    the corpus, as trees of YYMM/<id>.html and YYMM/<id>v<n>.pdf
 <stateDir>/cache         model replies keyed by their prompt, safe to delete at any time
 <stateDir>/runs          one directory per report written
@@ -101,9 +104,9 @@ A path, a port, `HOST`, `ALLOWED_HOSTS` and `PG_DEST` are marked built in the ta
 | | |
 | --- | --- |
 | Network on the first sync | PyPI, for the wheels `uv.lock` names, cached under `CACHE_PATH/uv` |
-| The store | The dump restored into the cluster, or built by the manager from a snapshot |
+| The database | The dump restored into the cluster, or built by the manager from a snapshot |
 | The graph export | The manager's last stage writes it, and the dump does not carry it |
-| Two endpoints | A llama-server for embedding, any OpenAI compatible host for the model |
+| Model endpoints | A llama-server for embedding, and any OpenAI compatible host for the MCP tools' model and the preprocessing model, which may be one host on another machine |
 | A GPU, for the manager | The two classifiers load onto it, and `manager.path` carries `nvidia-smi` |
 | The corpus, optionally | The two trees above, which the manager's stages fill |
 

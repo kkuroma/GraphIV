@@ -54,7 +54,7 @@ uv run python $C/stage2_export_graph.py
 
 ### Restoring from a dump
 
-The manager's Export tab writes a full `pg_dump` of the store into `[export] EXPORT_PATH`, through [`stage0_dump_store.py`](../scripts/export/stage0_dump_store.py), which skips the build entirely. The publicly released backup does not store the citation sentence as per arXiv's own license.
+The manager's Export tab writes a full `pg_dump` of the database into `[export] EXPORT_PATH`, through [`stage0_dump_database.py`](../scripts/export/stage0_dump_database.py), which skips the build entirely. The publicly released backup does not store the citation sentence as per arXiv's own license.
 
 ```sh
 nix run .#pg-init

@@ -1,5 +1,5 @@
 """
-What the page shows before anything runs: the store, both endpoints, the GPU, disk and the queues
+What the page shows before anything runs: the database, both endpoints, the GPU, disk and the queues
 
 The model endpoints are asked for their model list and never for a completion
 Counting a queue scans millions of rows, so the counts are cached and refreshed in the background
@@ -23,12 +23,13 @@ import psycopg
 from huggingface_hub import HfApi
 from huggingface_hub.errors import HfHubHTTPError
 
+from discover import SERVERS
 from src.core.llm import headers
 
 TIMEOUT = 4.0
 # a download step stops waiting below this, since a full disk fails half way through a batch
 DISK_FLOOR = 20 * 1024**3
-# a task script, which leaves out serve.py and the daemon the nix package runs
+# a task script, outside the directories of the servers
 TASK = re.compile(r"(?:^|/)scripts/([^/]+)/([^/]+\.py)$")
 
 QUEUES: dict[str, LiteralString] = {
@@ -95,7 +96,7 @@ def hub(token_path: str, repos: list[str]) -> dict[str, Any]:
     }
 
 
-def store(dsn: str) -> tuple[bool, str]:
+def database(dsn: str) -> tuple[bool, str]:
     """
     Whether a new connection is accepted, which is what a postmaster refusing them fails
 
@@ -232,7 +233,7 @@ def running(mine: set[int]) -> list[dict[str, Any]]:
             continue
         for word in words:
             found = TASK.search(word)
-            if found and found.group(1) != "graphiv_manager":
+            if found and found.group(1) not in SERVERS:
                 out.append({"pid": int(entry.name), "script": f"{found.group(1)}/{found.group(2)}"})
                 break
     return out

@@ -29,7 +29,7 @@ def citation_graph(
     The run's papers as nodes and the citations among them as edges
 
     Args:
-        ctx: The server context, for the store and the graph export.
+        ctx: The server context, for the database and the graph export.
         served: Every paper any tool returned.
         read: The papers the reader went through.
         cited: The papers the report cites.

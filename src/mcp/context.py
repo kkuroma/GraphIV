@@ -1,5 +1,5 @@
 """
-What every tool needs, opened once per process: store, graph, a pipeline per mode, the model
+What every tool needs, opened once per process: database, graph, a pipeline per mode, the model
 
 The config path comes from GRAPHIV_CONFIG when set, which is how a deployment hands it a file
 """
@@ -16,11 +16,14 @@ from src.core.config import load_config
 from src.core.embed import EmbeddingEndpoint, embed, embed_documents
 from src.core.llm import Gemma
 from src.core.parse_graph_export import GraphExport, load_graph_export
+from src.mcp.relay import Relay
 from src.retrieve.query import PaperQuery
 from src.retrieve.recipe import build_pipeline, read_recipe
 
 REPO = Path(__file__).resolve().parents[2]
 MODES = ("focused", "survey", "frontier", "consensus")
+# a public server holds no model and writes nothing, so the caller's own model answers its prompts
+PUBLIC = os.environ.get("GRAPHIV_PUBLIC") == "1"
 
 
 def prompt(name: str) -> str:
@@ -55,7 +58,7 @@ class Context:
     config: dict[str, Any]
     dsn: str
     graph: GraphExport
-    model: Gemma
+    model: Gemma | Relay
     pipes: dict[str, PaperQuery]
     weights: dict[str, dict[str, float]]
     seed_limit: int
@@ -64,6 +67,7 @@ class Context:
     runs: Path
     pdftotext: str
     fetch: bool
+    embedder: EmbeddingEndpoint
     chunks: dict[str, Any] = field(default_factory=dict)
 
     def embed(self, text: str) -> list[float]:
@@ -76,7 +80,7 @@ class Context:
         Returns:
             The unit vector.
         """
-        return embed(EmbeddingEndpoint.from_config(self.config), text)
+        return embed(self.embedder, text)
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         """
@@ -88,7 +92,7 @@ class Context:
         Returns:
             One unit vector each.
         """
-        return embed_documents(EmbeddingEndpoint.from_config(self.config), texts)
+        return embed_documents(self.embedder, texts)
 
 
 @lru_cache(maxsize=1)
@@ -112,11 +116,15 @@ def load() -> Context:
         config=config,
         dsn=dsn,
         graph=graph,
-        model=Gemma(
-            str(ends["LLM_ENDPOINT"]),
-            str(ends["LLM_NAME"]),
-            Path(str(serve["CACHE_PATH"])),
-            str(ends["LLM_API_KEY"]),
+        model=(
+            Relay({})
+            if PUBLIC
+            else Gemma(
+                str(ends["LLM_ENDPOINT"]),
+                str(ends["LLM_NAME"]),
+                Path(str(serve["CACHE_PATH"])),
+                str(ends["LLM_API_KEY"]),
+            )
         ),
         pipes=pipes,
         weights=weights,
@@ -125,5 +133,6 @@ def load() -> Context:
         pdfs=Path(str(config["dataset"]["PDF_PATH"])),
         runs=Path(str(serve["RUNS_PATH"])),
         pdftotext=str(serve.get("PDFTOTEXT", "pdftotext")),
-        fetch=bool(serve.get("FETCH", False)),
+        fetch=bool(serve.get("FETCH", False)) and not PUBLIC,
+        embedder=EmbeddingEndpoint.from_config(config),
     )

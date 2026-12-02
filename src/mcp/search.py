@@ -14,7 +14,7 @@ from src.core.schema import Paper
 from src.mcp.context import Context
 from src.mcp.papers import Filter, Record, allowed, by_authors, read_records
 from src.mcp.runs import Run
-from src.miner.store import read_seed
+from src.miner.database import read_seed
 
 LOCK = threading.Lock()
 MOST = 50

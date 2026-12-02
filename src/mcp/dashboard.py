@@ -2,6 +2,7 @@
 The read-only routes the dashboard runs on, which are the run directory and the static page
 
 A run's facts come out of its own run.json, so listing the library reads no report
+A hidden run's directory ends in .hidden, which the library never lists or opens
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 
 from src.core.fetch import pdf_file
+from src.mcp.runs import HIDDEN
 
 LOG = logging.getLogger(__name__)
 
@@ -42,9 +44,9 @@ def read_runs(root: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     if not root.is_dir():
         return out
-    for found in sorted(root.iterdir(), reverse=True):
+    for found in root.iterdir():
         meta = found / "run.json"
-        if not meta.is_file():
+        if found.name.endswith(HIDDEN) or not meta.is_file():
             continue
         try:
             parsed: dict[str, Any] = json.loads(meta.read_text(encoding="utf-8"))
@@ -54,6 +56,7 @@ def read_runs(root: Path) -> list[dict[str, Any]]:
         out.append(
             {
                 "slug": found.name,
+                "title": str(parsed.get("title", "")),
                 "question": str(parsed.get("question", found.name)),
                 "tldr": str(parsed.get("tldr", "")),
                 "saved": str(parsed.get("saved", "")),
@@ -65,35 +68,71 @@ def read_runs(root: Path) -> list[dict[str, Any]]:
                 "lineages": len(parsed.get("lineages") or []),
             }
         )
-    return out
+    return sorted(out, key=lambda row: row["saved"], reverse=True)
 
 
-def known(root: Path, slug: str) -> bool:
+def known(root: Path, slug: str, hidden: bool = False) -> bool:
     """
     Whether one name is a run on disk, checked rather than joined so no path escapes the root
 
     Args:
         root: The directory runs are written to.
         slug: The name to check.
+        hidden: Whether a hidden run's name counts.
 
     Returns:
         True when a directory of that name is there.
     """
+    if slug.endswith(HIDDEN) and not hidden:
+        return False
     return root.is_dir() and slug in {d.name for d in root.iterdir() if d.is_dir()}
 
 
-def read_one(root: Path, slug: str) -> dict[str, Any] | None:
+def page_of(state: dict[str, Any], report: str = "") -> dict[str, Any]:
+    """
+    A run not saved yet in the shape read_one gives, from the state its server keeps
+
+    Args:
+        state: The run's state, as state.json holds it.
+        report: The last report that passed, empty when none did.
+
+    Returns:
+        The run as the library draws it, with no check and no citation graph.
+    """
+    return {
+        "slug": str(state["session"]),
+        "title": str(state.get("title", "")),
+        "question": str(state.get("question") or state.get("title", "")),
+        "tldr": "",
+        "saved": "",
+        "seconds": round(float(state.get("last", state["started"])) - float(state["started"]), 1),
+        "check": {},
+        "papers": state.get("papers", {}),
+        "evidence": state.get("evidence", {}),
+        "tables": list((state.get("tables") or {}).values()),
+        "lineages": state.get("lineages", []),
+        "searches": state.get("searches", []),
+        "graph": {},
+        "report": report,
+        "calls": state.get("calls", []),
+        "session": None,
+        "object": state.get("draft"),
+    }
+
+
+def read_one(root: Path, slug: str, hidden: bool = False) -> dict[str, Any] | None:
     """
     One run: its facts, the report, every call, and the client's transcript when one is attached
 
     Args:
         root: The directory runs are written to.
         slug: The run's directory name.
+        hidden: Whether a hidden run may be read.
 
     Returns:
         The run, or None when nothing carries that name.
     """
-    if not known(root, slug):
+    if not known(root, slug, hidden):
         return None
     where = root / slug
     try:
@@ -129,8 +168,8 @@ def mount(mcp: FastMCP, root: Path, pdfs: Path, fetch: bool = False) -> None:
     Args:
         mcp: The server.
         root: The directory runs are written to.
-        pdfs: The pdf store, which the reading panel shows a paper out of.
-        fetch: Whether a paper the store never had may be fetched from arXiv.
+        pdfs: The pdf storage, which the reading panel shows a paper out of.
+        fetch: Whether a paper the database never had may be fetched from arXiv.
     """
 
     @mcp.custom_route("/api/runs", methods=["GET"])
@@ -282,9 +321,9 @@ def mount(mcp: FastMCP, root: Path, pdfs: Path, fetch: bool = False) -> None:
     @mcp.custom_route("/pdf/{arxiv_id:path}", methods=["GET", "HEAD"])
     async def paper(request: Request) -> Response:
         """
-        One paper's pdf out of the local store, which the reading panel shows inline
+        One paper's pdf out of the local storage, which the reading panel shows inline
 
-        A paper the store never had is fetched when this instance is allowed to, and is
+        A paper the database never had is fetched when this instance is allowed to, and is
         otherwise a 404 that the page turns back into an arXiv link.
 
         Args:
@@ -295,7 +334,7 @@ def mount(mcp: FastMCP, root: Path, pdfs: Path, fetch: bool = False) -> None:
         """
         found = pdf_file(pdfs, str(request.path_params.get("arxiv_id", "")), fetch)
         if found is None:
-            return JSONResponse({"error": "not in the local store"}, status_code=404)
+            return JSONResponse({"error": "not in the local storage"}, status_code=404)
         return FileResponse(found, media_type="application/pdf")
 
     LOG.info("dashboard mounted over %s", root)

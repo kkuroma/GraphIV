@@ -6,7 +6,7 @@ The client owns the agent loop, turning the user's question into a sequence of c
 
 The code is [`src/mcp/`](../src/mcp/README.md), which also covers connecting [opencode](https://opencode.ai), the client every run here was measured with.
 
-![A question answered by deep research as multi-step semantic search, and by GraphIV through its store, BoundedField, the citation intents and the mechanical check](../assets/figures/paper-teaser.png)
+![A question answered by deep research as multi-step semantic search, and by GraphIV through its database, BoundedField, the citation intents and the mechanical check](../assets/figures/paper-teaser.png)
 
 ## The Tools
 
@@ -116,18 +116,18 @@ The commonest faults were unlabeled statements and numbers absent from the parag
 ## Running It
 
 ```sh
-uv run python scripts/serve.py --http --role api          # the six tools, at http://127.0.0.1:6767/mcp
-uv run python scripts/serve.py --http --role frontend     # the webui over saved runs, at http://127.0.0.1:6969
+uv run python scripts/mcp/serve-private.py --http --role api      # the six tools, at http://127.0.0.1:6767/mcp
+uv run python scripts/mcp/serve-private.py --http --role frontend # the webui over saved runs, at http://127.0.0.1:6969
 claude mcp add --transport http graphiv http://127.0.0.1:6767/mcp
 ```
 
-The server needs the store of [`01_preprocessing.md`](01_preprocessing.md), the citation graph export, an embedding endpoint serving nomic-embed-text-v2-moe through llama-server, and any OpenAI-compatible chat endpoint for the reader and `recall_paper`. Every prompt the tools send is a markdown file under [`src/mcp/prompts/`](../src/mcp/prompts). On NixOS, `services.graphiv` runs the store, the tools, the webui and the manager as units, and [`nix/README.md`](../nix/README.md) is its page.
+The server needs the database of [`01_preprocessing.md`](01_preprocessing.md), the citation graph export, an embedding endpoint serving nomic-embed-text-v2-moe through llama-server, and any OpenAI-compatible chat endpoint for the reader and `recall_paper`. Every prompt the tools send is a markdown file under [`src/mcp/prompts/`](../src/mcp/prompts). On NixOS, `services.graphiv` runs the database, the tools, the webui and the manager as units, and [`nix/README.md`](../nix/README.md) is its page.
 
 ## The poset
 
 A ranking, however good, is still a static list, and research needs a story: where an idea comes from, who argues with it, and where it stands today.
 `trace_lineages` draws that story from the citation intents, as a poset: the sub-DAG of the citation graph whose edges are `extends`, `critiques` and `compares` citations among a field's past and present papers.
-The code is [`src/mcp/lineages.py`](../src/mcp/lineages.py), and its queries are in [`src/miner/store.py`](../src/miner/store.py).
+The code is [`src/mcp/lineages.py`](../src/mcp/lineages.py), and its queries are in [`src/miner/database.py`](../src/miner/database.py).
 
 ### Building it
 

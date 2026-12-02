@@ -29,10 +29,10 @@ RESTARTS = 20
 
 def fit(dsn: str) -> dict[str, Any]:
     """
-    Samples papers with the store's own repeatable sampler and lays their projections out in 2-d
+    Samples papers with the database's own repeatable sampler and lays their projections out in 2-d
 
     Args:
-        dsn: libpq connection string of the store.
+        dsn: libpq connection string of the database.
 
     Returns:
         Each sampled paper's field and position, every field's 50-d center and every field's name.
@@ -66,10 +66,10 @@ def fit(dsn: str) -> dict[str, Any]:
 
 def load(config: Path) -> dict[str, Any]:
     """
-    The cached layout, fitted from the store first when there is none
+    The cached layout, fitted from the database first when there is none
 
     Args:
-        config: The config whose PG_DEST names the store.
+        config: The config whose PG_DEST names the database.
 
     Returns:
         The layout, plus each field's discipline, numbered biggest first.

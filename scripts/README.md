@@ -3,9 +3,9 @@
 Everything you run.
 Each script does one job, and nothing imports it.
 
-## Building the Store
+## Building the Database
 
-The store is built by four task directories.
+The database is built by four task directories.
 Every stage reads its queue off a `stage` column, does one thing and advances the rows that succeeded, so any stage can be stopped and rerun.
 
 ```
@@ -43,25 +43,29 @@ Tuning and scoring the recipes on them lives in `benchmarks/`, which writes `ret
 `export/` writes the full `pg_dump` that `docs/01_preprocessing.md` restores and the Parquet release we publish, both under `[export] EXPORT_PATH`.
 
 ```sh
-uv run python scripts/export/stage0_dump_store.py
+uv run python scripts/export/stage0_dump_database.py
 uv run python scripts/export/stage1_export_parquet.py
 ```
 
 ## The Manager
 
-`graphiv_manager/` is the page that keeps the store current.
+`graphiv_manager/` is the page that keeps the database current.
 It fetches the weekly snapshot and runs every stage above in order, one job at a time.
 
 ```sh
 uv run python scripts/graphiv_manager/main.py
 ```
 
-## The Server
+## The Servers
 
 ```sh
-uv run python scripts/serve.py                         # stdio
-uv run python scripts/serve.py --http --role api       # the six tools
-uv run python scripts/serve.py --http --role frontend  # the dashboard, with no tools at all
+uv run python scripts/mcp/serve-private.py                         # stdio
+uv run python scripts/mcp/serve-private.py --http --role api       # the six tools
+uv run python scripts/mcp/serve-private.py --http --role frontend  # the dashboard, with no tools at all
+uv run python scripts/mcp/serve-public.py --port 8799              # the six tools with no model, writing nothing
+uv run python scripts/mcp/serve-local.py --url <public url>/mcp --cli claude --model haiku
 ```
+
+`serve-local.py` runs on the caller's machine as a stdio server, answering the public server's prompts with the caller's own opencode or claude.
 
 The agent runs the loop and writes the report, so nothing here answers a question on its own.

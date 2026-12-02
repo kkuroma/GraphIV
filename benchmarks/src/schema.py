@@ -48,7 +48,7 @@ class Dataset(ABC):
         The ids a ranking is cut to before it is scored, for a benchmark that searches its own corpus
 
         Returns:
-            A file of one id per line, or None to score the whole store.
+            A file of one id per line, or None to score the whole database.
         """
         return None
 

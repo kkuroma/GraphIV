@@ -18,7 +18,7 @@ FILES = {"core": "core_query", "subfield": "subfield_query"}
 
 def strip(doc_id: str) -> str:
     """
-    A corpus id as the store spells it, the arXiv prefix dropped and any other id left whole
+    A corpus id as the database spells it, the arXiv prefix dropped and any other id left whole
 
     Args:
         doc_id: The benchmark's id.

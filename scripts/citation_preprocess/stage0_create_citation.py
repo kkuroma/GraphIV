@@ -133,7 +133,7 @@ def html_path(root: Path, arxiv_id: str) -> Path | None:
     Canonical on-disk path for a paper's HTML
 
     Args:
-        root: the HTML store root.
+        root: the HTML storage root.
         arxiv_id: the paper id.
 
     Returns:
@@ -199,13 +199,13 @@ def render(text: str, mine: str, marker_text: dict[int, str]) -> str:
 
 class CitationBuilder:
     """
-    The HTML store and the papers still missing from the citations table
+    The HTML storage and the papers still missing from the citations table
     """
 
     def __init__(self, html_path: str) -> None:
         """
         Args:
-            html_path: root of the local HTML store.
+            html_path: root of the local HTML storage.
         """
         self.html_path = Path(html_path)
 

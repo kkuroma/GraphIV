@@ -1,5 +1,5 @@
 """
-Mines benchmark samples out of the store, deterministically from a seed
+Mines benchmark samples out of the database, deterministically from a seed
 
 A candidate is kept when the hash of its id under the seed falls below the sample rate
 Deciding per candidate rather than in order means raising the cap grows the set
@@ -98,7 +98,7 @@ def shuffle_key(seed: int, sample_id: str) -> str:
 
 class CaseMiner:
     """
-    Reads the store once and hands out samples for any of the three benchmarks
+    Reads the database once and hands out samples for any of the three benchmarks
     """
 
     def __init__(

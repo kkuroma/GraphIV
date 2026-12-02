@@ -1,7 +1,7 @@
 """
 Reads the exported benchmarks and one worked case per benchmark for the benchmark card figures
 
-Cached in assets/data/benchmarks.json, so a redraw needs neither the export nor the store
+Cached in assets/data/benchmarks.json, so a redraw needs neither the export nor the database
 """
 
 from __future__ import annotations
@@ -68,10 +68,10 @@ def summarize(root: Path, folder: str) -> dict[str, Any]:
 
 def load(config_path: Path) -> dict[str, Any]:
     """
-    The cached summaries, read from the export and the store when the cache is missing
+    The cached summaries, read from the export and the database when the cache is missing
 
     Args:
-        config_path: The config naming the export directory, the cutoff and the store.
+        config_path: The config naming the export directory, the cutoff and the database.
 
     Returns:
         The settings, one summary per benchmark, and each worked case's references.

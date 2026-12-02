@@ -61,7 +61,9 @@ symlinkJoin {
   paths = [
     tree
     sync
-    (run "graphiv-serve" "scripts/serve.py")
+    (run "graphiv-serve" "scripts/mcp/serve-private.py")
+    (run "graphiv-serve-public" "scripts/mcp/serve-public.py")
+    (run "graphiv-local" "scripts/mcp/serve-local.py")
     (run "graphiv-manager" "scripts/graphiv_manager/main.py")
   ];
 

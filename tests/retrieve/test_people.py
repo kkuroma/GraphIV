@@ -1,7 +1,7 @@
 """
 Telling one person's papers from a namesake's, and grouping and picking their topics
 
-Every input is hand built, so nothing here reaches the store
+Every input is hand built, so nothing here reaches the database
 """
 
 from __future__ import annotations

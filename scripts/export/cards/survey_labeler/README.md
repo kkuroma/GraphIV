@@ -135,7 +135,7 @@ Against existing filters, weighted the same way:
 
 The labeler finds 97.6% of the reviews whose title carries a review word, and 85.3% of the 75 that do not. Semantic Scholar takes its type from a paper's published metadata, so 30% of these papers carry no type at all. OpenAlex resolves 97% of them, but types an arXiv paper by its venue, as an article or a preprint, so it calls almost none of them a review. Both were fetched on 2026-10-16.
 
-On one RTX 3090, the labeler scored a 48,895-paper update at 214 papers a second end to end, writing to the store included, so all 3.22M papers take about 4 hours.
+On one RTX 3090, the labeler scored a 48,895-paper update at 214 papers a second end to end, writing to the database included, so all 3.22M papers take about 4 hours.
 
 ## Limitations
 

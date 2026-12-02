@@ -1,5 +1,5 @@
 """
-Every statement this package sends to the store, so no other module opens a connection
+Every statement this package sends to the database, so no other module opens a connection
 
 An edge is read induced on one set of papers, since a bridge only counts when both ends are held
 """
@@ -91,7 +91,7 @@ def read_cosines(dsn: str, vector: list[float], arxiv_ids: list[str]) -> dict[st
         arxiv_ids: The papers.
 
     Returns:
-        One cosine per paper the store holds.
+        One cosine per paper the database holds.
     """
     if not arxiv_ids:
         return {}
@@ -110,7 +110,7 @@ def read_papers(dsn: str, vector: list[float], arxiv_ids: list[str]) -> list[Pap
         arxiv_ids: The papers.
 
     Returns:
-        One Paper per id the store holds.
+        One Paper per id the database holds.
     """
     if not arxiv_ids:
         return []
@@ -163,7 +163,7 @@ def read_seed(dsn: str, arxiv_id: str) -> tuple[Paper, list[float]] | None:
         arxiv_id: The paper.
 
     Returns:
-        The paper at a cosine of 1 and its vector, or None when the store holds no vector for it.
+        The paper at a cosine of 1 and its vector, or None when the database holds no vector for it.
     """
     with psycopg.connect(dsn) as conn:
         row = conn.execute(SEED, (arxiv_id,)).fetchone()

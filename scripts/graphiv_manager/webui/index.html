@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GraphIV Manager</title>
-<meta name="description" content="Keeps the GraphIV store current: the snapshot, every preprocessing stage, and what the tables hold.">
+<meta name="description" content="Keeps the GraphIV database current: the snapshot, every preprocessing stage, and what the tables hold.">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -27,14 +27,18 @@
   <main class="deck">
     <div class="tabs" id="tabs">
       <button data-t="dashboard">Dashboard</button>
+      <button data-t="preprocess">Preprocess</button>
       <button data-t="download">Download Manager</button>
       <button data-t="history">History</button>
       <button data-t="config">GraphIV-MCP</button>
+      <button data-t="runs">Run Manager</button>
     </div>
     <section class="tab-panel" id="p-dashboard"></section>
+    <section class="tab-panel" id="p-preprocess"></section>
     <section class="tab-panel" id="p-download"></section>
     <section class="tab-panel" id="p-history"></section>
     <section class="tab-panel" id="p-config"></section>
+    <section class="tab-panel" id="p-runs"></section>
   </main>
 </div>
 <div class="tip" id="tip"></div>

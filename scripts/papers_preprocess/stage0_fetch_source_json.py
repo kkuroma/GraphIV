@@ -63,8 +63,8 @@ def stale_files(arxiv_id: str, old_version: str, pdf_dir: Path, html_dir: Path) 
     Args:
         arxiv_id: the paper id.
         old_version: the version the table currently holds.
-        pdf_dir: root of the PDF store.
-        html_dir: root of the HTML store.
+        pdf_dir: root of the PDF storage.
+        html_dir: root of the HTML storage.
 
     Returns:
         Existing paths that should go.
@@ -234,8 +234,8 @@ class SourceFetcher:
 
         Args:
             pg_dest: libpq connection string for the destination.
-            pdf_dir: root of the PDF store.
-            html_dir: root of the HTML store.
+            pdf_dir: root of the PDF storage.
+            html_dir: root of the HTML storage.
             fetch: refresh the snapshot first, which a re-run can skip.
             dry_run: report what would change and touch nothing.
 
@@ -305,7 +305,7 @@ class SourceFetcher:
                         print(f"[stage0]   +{i:,}", flush=True)
             conn.commit()
 
-        # files go only once the rows are committed, so a rollback cannot strand the store
+        # files go only once the rows are committed, so a rollback cannot strand the database
         for f in doomed:
             f.unlink(missing_ok=True)
         print(f"[stage0] inserted {len(fresh):,} rows, reset {len(bumped):,} papers", flush=True)

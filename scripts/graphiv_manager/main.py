@@ -14,9 +14,14 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import uvicorn
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse, Response
 
 from routes import routes
 from schedule import Manager
@@ -25,6 +30,36 @@ from src.core.config import load_config
 HERE = Path(__file__).resolve().parent
 # how long a stop waits on a stage before uvicorn gives up, which covers a COPY rolling back
 STOP_SECONDS = 600
+# requests that change nothing, so any site may send them
+SAFE = {"GET", "HEAD", "OPTIONS"}
+
+
+class SameOrigin(BaseHTTPMiddleware):
+    """
+    Refuses a request that changes state when a browser says another site sent it
+
+    A shell sends neither header, so only the manager's own page and the command line pass
+    """
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        """
+        Passes the request on unless it changes state and came from another site
+
+        Args:
+            request: The incoming request.
+            call_next: The rest of the app.
+
+        Returns:
+            The app's response, or a 403.
+        """
+        site = request.headers.get("sec-fetch-site")
+        origin = request.headers.get("origin")
+        crossed = (site is not None and site not in {"same-origin", "none"}) or (
+            origin is not None and urlsplit(origin).netloc != request.headers.get("host")
+        )
+        if request.method not in SAFE and crossed:
+            return PlainTextResponse("cross-site request refused", status_code=403)
+        return await call_next(request)
 
 
 def main() -> None:
@@ -61,7 +96,7 @@ def main() -> None:
         yield
         await manager.stop()
 
-    app = Starlette(routes=routes(manager), lifespan=life)
+    app = Starlette(routes=routes(manager), lifespan=life, middleware=[Middleware(SameOrigin)])
     uvicorn.run(
         app,
         host=host,

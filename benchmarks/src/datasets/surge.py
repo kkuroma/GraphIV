@@ -1,7 +1,7 @@
 """
 SurGE's survey task, each survey's references retrieved from its title and capped at its date
 
-SurGE's corpus carries no arXiv id, so papers are matched to the store by title in sources/surge/arxiv_map.json
+SurGE's corpus carries no arXiv id, so papers are matched to the database by title in sources/surge/arxiv_map.json
 A survey that anchors any train or val case of GraphIV's release is flagged `in_train`, since the recipes were tuned there
 """
 

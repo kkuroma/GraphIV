@@ -40,7 +40,7 @@ CLAUDE.md
 # The project-local Postgres socket; its datadir lives under data/
 .pg
 
-# Large stores. Schemas are small and reviewable, so they are force-added back.
+# Large storage. Schemas are small and reviewable, so they are force-added back.
 /data
 assets/data
 !data/metadata/*.sql

@@ -1,4 +1,4 @@
--- GraphIV store: one row per paper, one row per citation occurrence.
+-- GraphIV database: one row per paper, one row per citation occurrence.
 
 CREATE EXTENSION IF NOT EXISTS vector;
 

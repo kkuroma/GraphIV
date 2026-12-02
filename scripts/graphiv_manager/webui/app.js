@@ -3,14 +3,17 @@ const PALETTES = ["haruhana", "natsumikan", "akiba", "fuyuyuki"];
 const SEEDS = { haruhana: "#F07898", natsumikan: "#E08030", akiba: "#C84040", fuyuyuki: "#78B4E8" };
 const INTENTS = ["background", "uses", "compares", "critiques", "extends", "motivates", "unlabeled"];
 const PAPER_STAGES = ["added", "pdf", "html", "embedded", "scored"];
-const TABS = ["dashboard", "download", "history", "config"];
+const TABS = ["dashboard", "preprocess", "download", "history", "config", "runs"];
+// the stage tables each stage tab holds, the export alone under the download manager
+const TAB_TABLES = { preprocess: ["papers", "tree", "citations"], download: ["export"] };
+const tabOf = (table) => (TAB_TABLES.download.includes(table) ? "download" : "preprocess");
 const DASH = [["overview", "Overview"], ["papers", "Papers"], ["tree", "Topic tree"], ["citations", "Citations"], ["storage", "Storage"]];
 const POLL = 3000;
 
 let S = null;
 let ST = {};
 let statsSeen = "";
-let where = { tab: "dashboard", sub: "overview", table: "papers", stage: "papers.0", split: "" };
+let where = { tab: "dashboard", sub: "overview", table: "papers", stage: "papers.0", split: "", kind: "private" };
 const speeds = {};
 const dryText = {};
 let showing = { key: "", mode: "", job: "", offset: 0, text: "" };
@@ -130,7 +133,7 @@ function leds() {
   const disks = Object.entries(h.disk || {});
   const low = disks.filter(([, v]) => !v.ok);
   $("leds").innerHTML = [
-    one("Database", (h.store || {}).ok, (h.store || {}).note || ""),
+    one("Database", (h.database || {}).ok, (h.database || {}).note || ""),
     one("Language model", (h.llm || {}).ok, (h.llm || {}).note || ""),
     one("Embeddings", (h.embed || {}).ok, (h.embed || {}).note || ""),
     one(g.ok ? `GPU ${g.load}%` : "GPU", g.ok, g.ok ? `${esc(g.name)}<br>${n(g.used)} of ${n(g.total)} MiB in use` : g.note || ""),
@@ -195,7 +198,7 @@ function progressHtml(job, big) {
     <span>${p.rate ? `<b>${pace(p.rate, p.unit)}</b> · ` : ""}${dur(p.spent)} in${p.eta != null ? ` · <b>${dur(p.eta)}</b> left` : ""}</span></div>`;
 }
 
-const PHASES = { fetch: "Downloading archive.zip", unzip: "Unzipping to arxiv-new.json", stage0: "Comparing it with the store" };
+const PHASES = { fetch: "Downloading archive.zip", unzip: "Unzipping to arxiv-new.json", stage0: "Comparing it with the database" };
 
 function fetchBox() {
   const job = (S.jobs || []).find((j) => ["queued", "waiting", "running", "stopping"].includes(j.status) && j.steps.some((s) => s.kind === "fetch"));
@@ -242,10 +245,10 @@ function rail() {
     <div class="box"><div class="box-t"><i class="led ${agrees ? "ok" : staged ? "warn" : "idle"}"></i>arxiv.json<span class="tech">in use</span></div>
       <div class="kv"><span>Size</span><span>${bytes(cur.size)}</span>
         <span>Newest paper in file</span><span>${esc(cur.newest || "–")}</span>
-        <span>Newest paper in store</span><span>${esc(dbNewest || "–")}</span>
+        <span>Newest paper in the database</span><span>${esc(dbNewest || "–")}</span>
         <span>Replaced</span><span>${when(cur.modified)}</span></div>
-      ${(S.checked || {}).new != null ? `<div class="kv"><span>Checked against the store</span><span>${n(S.checked.new)} new, ${n(S.checked.reset)} revised</span></div>` : ""}
-      <div class="tech" style="margin-top:6px">${agrees ? "The store already holds everything in this file." : staged ? "A newer snapshot is staged below." : "Fetch a newer snapshot to bring the store forward."}</div></div>`;
+      ${(S.checked || {}).new != null ? `<div class="kv"><span>Checked against the database</span><span>${n(S.checked.new)} new, ${n(S.checked.reset)} revised</span></div>` : ""}
+      <div class="tech" style="margin-top:6px">${agrees ? "The database already holds everything in this file." : staged ? "A newer snapshot is staged below." : "Fetch a newer snapshot to bring the database forward."}</div></div>`;
   if (staged) {
     const found = (check.new || 0) + (check.reset || 0);
     const forecast = S.forecast || [];
@@ -255,10 +258,10 @@ function rail() {
       <div class="kv"><span>Size</span><span>${bytes(staged.size)}</span><span>Newest paper</span><span>${esc(staged.newest)}</span>
         ${check.new != null ? `<span>New papers</span><span>${n(check.new)}</span><span>New versions</span><span>${n(check.reset)}</span>
         <span>Files to remove</span><span>${n(check.doomed)}</span><span>Citations to drop</span><span>${n(check.edges)}</span>` : ""}</div>
-      ${check.new == null ? `<div style="margin-top:8px">${checking ? `<div class="bar busy"><i></i></div><div class="barline"><span>Comparing it with the store</span><span>${esc(checking.status)}</span></div>`
-        : `<button class="btn sm" id="recheck">Compare it with the store</button>`}</div>` : ""}
+      ${check.new == null ? `<div style="margin-top:8px">${checking ? `<div class="bar busy"><i></i></div><div class="barline"><span>Comparing it with the database</span><span>${esc(checking.status)}</span></div>`
+        : `<button class="btn sm" id="recheck">Compare it with the database</button>`}</div>` : ""}
       ${staged.newest && cur.newest && staged.newest < cur.newest ? `<div class="tech" style="color:var(--red);margin-top:6px">This file ends at ${esc(staged.newest)}, before the one in use, which ends at ${esc(cur.newest)}.</div>` : ""}
-      ${check.new === 0 && !check.reset ? `<div class="tech" style="margin-top:6px">Nothing in this file is new to the store, so a full run would only drain what is already queued.</div>` : ""}
+      ${check.new === 0 && !check.reset ? `<div class="tech" style="margin-top:6px">Nothing in this file is new to the database, so a full run would only drain what is already queued.</div>` : ""}
       ${check.new != null ? `<div class="rh" style="margin-top:12px">What a full run does<span class="tech">${total ? "about " + dur(total) + " measured" : ""}</span></div>
         <table class="fc">${forecast.map((f) => `<tr class="${f.rows ? "hot" : ""}"><td>${esc(f.label)}</td><td>${n(f.rows)}</td><td>${f.seconds ? dur(f.seconds) : "–"}</td></tr>`).join("")}</table>
         <div class="tech" style="margin-top:6px">Rows are what each stage works through once this file is in use. Times use rates measured here, and a dash means none has been measured.</div>` : ""}
@@ -288,7 +291,7 @@ function wireRail() {
   on("fetch", () => act("/api/fetch", {}));
   on("recheck", () => act("/api/check", {}));
   on("runall", () => confirm("Put the staged snapshot in place and run every stage in order?") && act("/api/run", { all: true }, openRunning));
-  on("dryall", () => { where = { ...where, tab: "download" }; dry({ all: true }, where.stage); });
+  on("dryall", () => { where = { ...where, tab: "preprocess" }; dry({ all: true }, where.stage); });
   on("commit", () => confirm("Replace arxiv.json with the staged file now?") && act("/api/snapshot/commit", {}));
   on("droppart", () => confirm("Delete the partial download?") && act("/api/snapshot/discard", {}));
   on("discard", () => confirm("Delete the staged arxiv-new.json and any partial download?") && act("/api/snapshot/discard", {}));
@@ -301,7 +304,9 @@ function wireRail() {
 function go(next) {
   where = { ...where, ...next };
   const path = where.tab === "dashboard" ? `#/dashboard/${where.sub}`
-    : where.tab === "download" ? `#/download/${where.table}/${where.stage}`
+    : where.tab === "preprocess" ? `#/preprocess/${where.table}/${where.stage}`
+    : where.tab === "download" ? `#/download/${where.stage}`
+    : where.tab === "runs" ? `#/runs/${where.kind}`
     : where.tab === "config" ? "#/config"
     : "#/history";
   if (location.hash !== path) history.replaceState(null, "", path);
@@ -311,7 +316,9 @@ function go(next) {
 function readHash() {
   const [, tab, a, b] = location.hash.split("/");
   if (tab === "dashboard") where = { ...where, tab, sub: a || "overview" };
-  else if (tab === "download") where = { ...where, tab, table: a || "papers", stage: b || `${a || "papers"}.0` };
+  else if (tab === "preprocess") where = { ...where, tab, table: a || "papers", stage: b || `${a || "papers"}.0` };
+  else if (tab === "download") where = { ...where, tab, table: "export", stage: a || "export.0" };
+  else if (tab === "runs") where = { ...where, tab, kind: a === "public" ? "public" : "private" };
   else if (tab === "history" || tab === "config") where = { ...where, tab };
 }
 
@@ -319,21 +326,22 @@ function openJob(id) {
   const job = (S.jobs || []).find((j) => j.id === id);
   const step = job && (job.steps[job.current] || job.steps[job.steps.length - 1]);
   const st = step && (S.stages || []).find((s) => s.key === step.stage);
-  if (st) go({ tab: "download", table: st.table, stage: st.key });
+  if (st) go({ tab: tabOf(st.table), table: st.table, stage: st.key });
   else go({ tab: "history" });
 }
 
 function openRunning(job) {
   const st = job && job.steps && (S.stages || []).find((s) => s.key === (job.steps.find((x) => x.stage) || {}).stage);
-  if (st) go({ tab: "download", table: st.table, stage: st.key });
+  if (st) go({ tab: tabOf(st.table), table: st.table, stage: st.key });
 }
 
 function draw(full) {
   for (const b of $("tabs").querySelectorAll("button")) b.classList.toggle("active", b.dataset.t === where.tab);
   for (const t of TABS) $(`p-${t}`).classList.toggle("active", t === where.tab);
   if (where.tab === "dashboard") dashboard(full);
-  if (where.tab === "download") download(full);
+  if (where.tab === "preprocess" || where.tab === "download") stageTab(where.tab, full);
   if (where.tab === "history") historyTab();
+  if (where.tab === "runs") runsTab(full);
   if (where.tab === "config" && full) configTab();
 }
 
@@ -531,8 +539,8 @@ function overview() {
     </div><div class="tiles">
       ${tile({ k: "Scored for reviews", v: n(stage[4]), s: `${n(pub[2])} likely reviews`, icon: "spark", dom: "dom-papers" })}
       ${tile({ k: "Topics", v: `${n(names[0])} · ${n(names[1])} · ${n(names[2])}`, s: "grandparents, parents, leaves", icon: "tree", dom: "dom-tree" })}
-      ${tile({ k: "Database", v: bytes(db), s: "on disk, indexes included", icon: "disk", dom: "dom-store" })}
-      ${tile({ k: "Newest paper", v: esc(last || "–"), s: "in the store", icon: "clock", dom: "dom-over" })}
+      ${tile({ k: "Database", v: bytes(db), s: "on disk, indexes included", icon: "disk", dom: "dom-database" })}
+      ${tile({ k: "Newest paper", v: esc(last || "–"), s: "in the database", icon: "clock", dom: "dom-over" })}
     </div><div class="charts">
       ${chart("Papers by stage", donut(PAPER_STAGES.map((l, i) => [l, stage[i] || 0, STAGE_COLOR[i]]), { v: pct(stage[4] || 0, total), k: "fully scored" }), { q: "p_stage", dom: "dom-papers", icon: "layers", sub: "Each paper moves through these in order, and a delta leaves the new ones at added." })}
       ${chart("Resolved citations by intent", donut(INTENTS.filter((i) => i !== "unlabeled" || by[i]).map((i) => [i, by[i] || 0, INTENT_COLOR[i]]), { v: short(ct.resolved || 0), k: "resolved" }), { q: "c_intent", dom: "dom-cite", icon: "cite", sub: "Why one paper cites another, as the labeler read the citing sentence." })}
@@ -562,7 +570,7 @@ function papersDash() {
       ${chart("Primary categories, top 30", hbars(rows("p_category"), { total, split: true }), { w: "w8", q: "p_category", dom: "dom-over", icon: "layers", sub: "&nbsp;" })}
       ${chart("Bibliography", donut([["with references", par.true || 0, "--green"], ["none found", par.false || 0, "--yellow"], ["not parsed yet", par.null || 0, "--overlay1"]], { v: pct(par.true || 0, total), k: "have references" }, { small: true }), { w: "w4", q: "p_parsable", dom: "dom-cite", icon: "cite" })}
       ${chart("Authors per paper", cols(rows("p_authors"), { total, short: true, label: (k) => (k >= 30 ? "30 or more" : `${k} authors`), ticks: ["0", "15", "30+"] }), { w: "w4", q: "p_authors", dom: "dom-tree", icon: "papers" })}
-      ${chart("Latest version", cols(rows("p_versions").filter((r) => r[0] != null), { total, short: true, sqrt: true, label: (v) => (v >= 10 ? "v10 or later" : `v${v}`), ticks: ["v1", "v5", "v10+"] }), { w: "w4", q: "p_versions", dom: "dom-store", icon: "layers" })}
+      ${chart("Latest version", cols(rows("p_versions").filter((r) => r[0] != null), { total, short: true, sqrt: true, label: (v) => (v >= 10 ? "v10 or later" : `v${v}`), ticks: ["v1", "v5", "v10+"] }), { w: "w4", q: "p_versions", dom: "dom-database", icon: "layers" })}
     </div>`;
 }
 
@@ -914,18 +922,18 @@ function storageDash() {
   const maxIdx = Math.max(...idx.map((r) => r[2]), 1);
   // these four stay distinct in every palette, which secondary and yellow do not
   const tableColor = ["--primary", "--sky", "--green", "--yellow"];
-  return `<div class="tiles">${tile({ k: "Database", v: bytes(db), s: "on disk, indexes included", icon: "disk", dom: "dom-store", hot: true })}
-      ${disks.map(([k, v]) => tile({ k: esc(k), v: v.free != null ? bytes(v.free) : "–", s: v.total ? `free of ${bytes(v.total)}` : esc(v.note), icon: "disk", dom: "dom-store", ring: v.total ? 1 - v.free / v.total : null, color: v.ok ? "--yellow" : "--red" })).join("")}</div>
+  return `<div class="tiles">${tile({ k: "Database", v: bytes(db), s: "on disk, indexes included", icon: "disk", dom: "dom-database", hot: true })}
+      ${disks.map(([k, v]) => tile({ k: esc(k), v: v.free != null ? bytes(v.free) : "–", s: v.total ? `free of ${bytes(v.total)}` : esc(v.note), icon: "disk", dom: "dom-database", ring: v.total ? 1 - v.free / v.total : null, color: v.ok ? "--yellow" : "--red" })).join("")}</div>
     <div class="charts">
-      ${chart("Space by table", donut(tables.map(([t, total], i) => [t, total, tableColor[i % tableColor.length]]), { v: bytes(db), k: "in total" }, { fmt: bytes }), { q: "s_tables", dom: "dom-store", icon: "disk" })}
+      ${chart("Space by table", donut(tables.map(([t, total], i) => [t, total, tableColor[i % tableColor.length]]), { v: bytes(db), k: "in total" }, { fmt: bytes }), { q: "s_tables", dom: "dom-database", icon: "disk" })}
       ${chart("Tables", `<table class="dtable"><tr><th>table</th><th class="r">rows</th><th class="r">data</th><th class="r">indexes</th><th class="r">total</th></tr>
-        ${tables.map(([t, total, heap, ix, r], i) => `<tr><td><i class="sw" style="background:${hue(tableColor[i % tableColor.length])}"></i>${esc(t)}</td><td class="r">${n(r)}</td><td class="r">${bytes(heap)}</td><td class="r">${bytes(ix)}</td><td class="r"><b>${bytes(total)}</b></td></tr>`).join("")}</table>`, { q: "s_tables", dom: "dom-store", icon: "layers" })}
+        ${tables.map(([t, total, heap, ix, r], i) => `<tr><td><i class="sw" style="background:${hue(tableColor[i % tableColor.length])}"></i>${esc(t)}</td><td class="r">${n(r)}</td><td class="r">${bytes(heap)}</td><td class="r">${bytes(ix)}</td><td class="r"><b>${bytes(total)}</b></td></tr>`).join("")}</table>`, { q: "s_tables", dom: "dom-database", icon: "layers" })}
       ${chart("Indexes", `<table class="dtable"><tr><th>index</th><th>table</th><th class="r">size</th><th class="r">scans</th></tr>
-        ${idx.map(([i, t, size, scans]) => `<tr><td class="mono" style="font-size:11.5px"><span class="cellbar" style="--w:${(100 * size) / maxIdx}%"></span>${esc(i)}</td><td class="tech">${esc(t)}</td><td class="r">${bytes(size)}</td><td class="r">${n(scans)}</td></tr>`).join("")}</table>`, { w: "w12", q: "s_indexes", dom: "dom-store", icon: "disk" })}
+        ${idx.map(([i, t, size, scans]) => `<tr><td class="mono" style="font-size:11.5px"><span class="cellbar" style="--w:${(100 * size) / maxIdx}%"></span>${esc(i)}</td><td class="tech">${esc(t)}</td><td class="r">${bytes(size)}</td><td class="r">${n(scans)}</td></tr>`).join("")}</table>`, { w: "w12", q: "s_indexes", dom: "dom-database", icon: "disk" })}
     </div>`;
 }
 
-// -- the download manager --------------------------------------------------------------------
+// -- the stage tabs: preprocess holds the three tables, the download manager the export ----------
 
 function stageStatus(st) {
   const live = running();
@@ -939,27 +947,34 @@ function stageStatus(st) {
   return { led: bad ? "bad" : last.status === "done" ? "ok" : "idle", text: `last run ${last.status}` };
 }
 
-function download(full) {
-  const host = $("p-download");
-  const tables = S.tables || {};
+function stageTab(tab, full) {
+  const host = $(`p-${tab}`);
+  const tables = Object.fromEntries(Object.entries(S.tables || {}).filter(([k]) => TAB_TABLES[tab].includes(k)));
+  if (!tables[where.table]) where.table = TAB_TABLES[tab][0];
   const mine = (S.stages || []).filter((s) => s.table === where.table);
   if (!mine.some((s) => s.key === where.stage)) where.stage = (mine[0] || {}).key;
   const st = mine.find((s) => s.key === where.stage);
+  // both stage tabs draw the same ids, so the hidden one is emptied
+  const other = $(`p-${tab === "download" ? "preprocess" : "download"}`);
+  if (other.innerHTML) { other.innerHTML = ""; full = true; }
   if (full || !$("stagebox") || $("stagebox").dataset.key !== where.stage) {
     const delta = mine.filter((s) => !s.alone && (s.delta || s.table === "export"));
-    host.innerHTML = `<div class="subbar"><div class="seg">${Object.entries(tables).map(([k, l]) => {
+    const every = tab === "preprocess";
+    host.innerHTML = `${every ? `<div class="subbar"><div class="seg">${Object.entries(tables).map(([k, l]) => {
       const ss = (S.stages || []).filter((s) => s.table === k);
       const busy = ss.some((s) => stageStatus(s).led === "run");
       return `<button data-tb="${k}" class="${where.table === k ? "on" : ""}">${busy ? '<i class="led run"></i>' : ""}${l}</button>`;
     }).join("")}</div><span class="spacer"></span>
-      <button class="btn" id="dryevery">Dry run every stage</button><button class="btn primary" id="runevery">Run every stage</button></div>
+      <button class="btn" id="dryevery">Dry run every stage</button><button class="btn primary" id="runevery">Run every stage</button></div>` : ""}
       <div class="tablebar"><b>${esc(tables[where.table] || "")}</b>
         <button class="btn sm" id="runtable">Run all ${delta.length} in order</button><button class="btn sm" id="drytable">Dry run all ${delta.length}</button>
         <span class="tech">A job runs its stages in order and stops at the first one that fails.</span></div>
       <div class="pipe" id="pipe"></div><div id="stagebox" data-key="${esc(where.stage)}"></div>`;
     for (const b of host.querySelectorAll("[data-tb]")) b.onclick = () => go({ table: b.dataset.tb, stage: `${b.dataset.tb}.0` });
-    $("runevery").onclick = () => confirm("Run every stage in order, starting with the snapshot?") && act("/api/run", { all: true }, openRunning);
-    $("dryevery").onclick = () => dry({ all: true }, where.stage);
+    if (every) {
+      $("runevery").onclick = () => confirm("Run every stage in order, starting with the snapshot?") && act("/api/run", { all: true }, openRunning);
+      $("dryevery").onclick = () => dry({ all: true }, where.stage);
+    }
     $("runtable").onclick = () => confirm(`Run all ${tables[where.table].toLowerCase()} stages in order?`) && act("/api/run", { table: where.table }, openRunning);
     $("drytable").onclick = () => dry({ table: where.table }, where.stage);
     if (st) stagePanel(st);
@@ -1120,9 +1135,10 @@ async function dry(body, key) {
     const got = await api("/api/plan", body);
     dryText[key] = got.text;
     if (body.all || body.table === "papers" || body.stage === "papers.0") {
-      dryText[key] += "\nThe snapshot stage's own --dry-run also scans the file against the store. Run it from the rail, or with Compare below.\n";
+      dryText[key] += "\nThe snapshot stage's own --dry-run also scans the file against the database. Run it from the rail, or with Compare below.\n";
     }
-    if (where.tab !== "download" || where.stage !== key) go({ tab: "download", table: key.split(".")[0], stage: key });
+    const table = key.split(".")[0];
+    if (where.tab !== tabOf(table) || where.stage !== key) go({ tab: tabOf(table), table, stage: key });
     else stageLive((S.stages || []).find((s) => s.key === key));
   } catch (e) {
     alert(e.message);
@@ -1147,6 +1163,108 @@ function historyTab() {
   for (const b of document.querySelectorAll("#p-history [data-resume]")) b.onclick = () => act(`/api/jobs/${b.dataset.resume}/resume`, {});
   for (const b of document.querySelectorAll("#p-history [data-cancel]")) b.onclick = () => act(`/api/jobs/${b.dataset.cancel}/cancel`, {});
   for (const b of document.querySelectorAll("#p-history [data-open]")) b.onclick = () => openJob(b.dataset.open);
+}
+
+// -- the run manager: each server's active and completed runs ---------------------------------
+
+const RUNS = { private: null, public: null };
+let runsLoading = false;
+let showHidden = false;
+try { showHidden = localStorage.getItem("graphiv.hidden") === "1"; } catch (e) { /* a private window forgets */ }
+
+async function loadRuns(kind) {
+  if (runsLoading) return;
+  runsLoading = true;
+  try {
+    RUNS[kind] = await api(`/api/runs/${kind}`);
+  } catch (e) {
+    RUNS[kind] = { runs: [], error: e.message };
+  } finally {
+    runsLoading = false;
+  }
+}
+
+function runRow(r, kind, active) {
+  const name = r.title || r.question || r.id;
+  const sub = r.title && r.question && r.question !== r.title ? `<div class="tech q1">${esc(r.question)}</div>` : "";
+  const status = active ? `<i class="led run"></i>active`
+    : r.done ? `<i class="led ${r.passed === false ? "warn" : "ok"}"></i>${r.passed === false ? "saved, check failed" : "saved"}`
+    : `<i class="led idle"></i>ended`;
+  const view = `<a class="btn sm" href="library/${kind}/#/run/${encodeURIComponent(r.id)}" target="_blank" rel="noopener">View</a>`;
+  const btns = [view];
+  if (active) btns.push(`<button class="btn sm" data-run="end" data-id="${esc(r.id)}">End</button>`);
+  if (kind === "private") btns.push(`<button class="btn sm" data-run="${r.hidden ? "unhide" : "hide"}" data-id="${esc(r.id)}">${r.hidden ? "Unhide" : "Hide"}</button>`);
+  btns.push(`<button class="btn sm danger" data-run="delete" data-id="${esc(r.id)}">Delete</button>`);
+  const when2 = active ? `<td class="tech">${when(r.started)}</td><td class="tech">${ago(r.last)}</td>`
+    : `<td class="tech">${when(r.started)}</td><td class="tech">${when(r.done && r.saved ? r.saved : r.last)}</td>`;
+  return `<tr class="${r.hidden ? "hid" : ""}"><td class="rt"><b>${esc(name)}</b>${r.hidden ? '<span class="chip">hidden</span>' : ""}${sub}</td>
+    <td>${r.effort ? `<span class="chip">${esc(r.effort)}</span>` : ""}</td>${when2}<td class="num">${n(r.calls)}</td>
+    <td class="st">${status}</td><td class="acts">${btns.join("")}</td></tr>`;
+}
+
+function runTable(rows, kind, active) {
+  if (!rows.length) return `<div class="pending">${active ? "No run is active." : "No run has finished yet."}</div>`;
+  return `<table class="jobs runs"><tr><th>run</th><th>effort</th><th>started</th><th>${active ? "last call" : "finished"}</th><th class="r">calls</th><th>status</th><th></th></tr>
+    ${rows.map((r) => runRow(r, kind, active)).join("")}</table>`;
+}
+
+function drawRuns() {
+  const kind = where.kind;
+  const got = RUNS[kind];
+  const box = $("runsbody");
+  if (!box) return;
+  if (!got) { box.innerHTML = `<div class="pending">Reading the runs…</div>`; return; }
+  const all = got.runs || [];
+  const hidden = all.filter((r) => r.hidden).length;
+  const shown = all.filter((r) => showHidden || !r.hidden);
+  const active = shown.filter((r) => !r.done && !r.ended);
+  const finished = shown.filter((r) => r.done || r.ended);
+  const tog = $("hiddentoggle");
+  if (tog) {
+    tog.style.display = kind === "private" && hidden ? "" : "none";
+    tog.textContent = showHidden ? `Hide the ${hidden} hidden` : `Show ${hidden} hidden`;
+  }
+  box.innerHTML = `${got.error ? `<div class="warnbox">${esc(got.error)}</div>` : ""}
+    <h3 class="runs-h">Active <span class="count">${active.length}</span></h3>${runTable(active, kind, true)}
+    <h3 class="runs-h">Completed <span class="count">${finished.length}</span></h3>${runTable(finished, kind, false)}
+    <div class="tech runs-note">${kind === "private"
+      ? "Read from the runs directory. Hiding renames a run to its id with .hidden, which the research library never lists. Ending, and hiding or deleting an active run, goes through the private server."
+      : "Held in the public server's memory alone, so nothing here survives its restart."}</div>`;
+  for (const b of box.querySelectorAll("[data-run]")) {
+    b.onclick = async () => {
+      const what = b.dataset.run;
+      const row = all.find((r) => r.id === b.dataset.id) || {};
+      const name = row.title || row.question || row.id;
+      if (what === "delete" && !confirm(`Delete "${name}"? ${kind === "private" ? "Its files are removed for good." : "The public server forgets it."}`)) return;
+      if (what === "end" && !confirm(`End "${name}"? Its next call is refused.`)) return;
+      b.disabled = true;
+      try {
+        RUNS[kind] = await api(`/api/runs/${kind}/${encodeURIComponent(b.dataset.id)}/${what}`, {});
+      } catch (e) {
+        alert(e.message);
+      }
+      drawRuns();
+    };
+  }
+}
+
+function runsTab(full) {
+  const host = $("p-runs");
+  if (full || !$("runsbody")) {
+    host.innerHTML = `<div class="subbar"><div class="seg">
+        <button data-kind="private" class="d-private ${where.kind === "private" ? "on" : ""}"><i></i>Private</button>
+        <button data-kind="public" class="d-public ${where.kind === "public" ? "on" : ""}"><i></i>Public</button></div>
+      <span class="spacer"></span><button class="pill sm" id="hiddentoggle" style="display:none"></button></div>
+      <div id="runsbody"></div>`;
+    for (const b of host.querySelectorAll("[data-kind]")) b.onclick = () => go({ kind: b.dataset.kind });
+    $("hiddentoggle").onclick = () => {
+      showHidden = !showHidden;
+      try { localStorage.setItem("graphiv.hidden", showHidden ? "1" : "0"); } catch (e) { /* a private window forgets */ }
+      drawRuns();
+    };
+  }
+  drawRuns();
+  loadRuns(where.kind).then(drawRuns);
 }
 
 // -- config ----------------------------------------------------------------------------------
