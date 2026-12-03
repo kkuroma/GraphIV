@@ -1,7 +1,8 @@
 # webui
 
-The research library over saved runs, served by the frontend role.
-There is no build step and no framework, and the one dependency, the markdown renderer, is vendored.
+GraphIV's one page at `/`, served by the frontend role: the install commands above the research library over saved runs.
+It wears kuroma.dev's navbar, Aa menu and header, ported into `style.css` and `app.js`, keeps palette, mode and text size in kuroma.dev's `website-state`, and filters runs by their arXiv categories.
+There is no build step and no framework, and its dependencies are vendored.
 
 ```
 index.html            the page layout and the side panel
@@ -11,6 +12,8 @@ style.css             the four palettes, light and dark, and the layout
 report.css            the report, poset, papers and check styles, on the palette tokens
 icon.svg              the G mark
 vendor/marked.min.js  the markdown renderer
+vendor/prism.js       Prism, which highlights the install commands
+vendor/themes.js      kuroma.dev's four palettes, for the Aa menu's swatches and the palette cache
 ```
 
 ## A Run

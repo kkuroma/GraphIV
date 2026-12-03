@@ -35,6 +35,8 @@ SHELF = {
     "report.js": "report.js",
     "icon.svg": "icon.svg",
     "vendor/marked.min.js": "vendor/marked.min.js",
+    "vendor/prism.js": "vendor/prism.js",
+    "vendor/themes.js": "vendor/themes.js",
 }
 
 

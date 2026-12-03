@@ -45,7 +45,7 @@ The tables are on [Hugging Face](https://huggingface.co/datasets/kkuroma/GraphIV
 nix develop                                               # Python 3.13, uv, postgres17 with pgvector
 uv sync
 uv run python scripts/mcp/serve-private.py --http --role api      # the six tools, at http://127.0.0.1:6767/mcp
-uv run python scripts/mcp/serve-private.py --http --role frontend # the webui over saved runs, at http://127.0.0.1:6969
+uv run python scripts/mcp/serve-private.py --http --role frontend # the GraphIV page and the library over saved runs, at http://127.0.0.1:6969
 claude mcp add --transport http graphiv http://127.0.0.1:6767/mcp
 ```
 
@@ -63,6 +63,7 @@ The server needs the database, built by the stages of [`docs/01_preprocessing.md
 | [`assets/`](assets/README.md) | Figures used in the dosc and code that generates them |
 | [`docs/`](docs/README.md) | Documentations |
 | [`nix/`](nix/README.md) | Packaging and NixOS module |
+| [`packages/graphiv-mcp/`](packages/graphiv-mcp/README.md) | The stdio proxy a caller installs to use the public tools |
 | [`themes/`](themes/README.md) | Central directory for color and font themes |
 
 ## Acknowledgments

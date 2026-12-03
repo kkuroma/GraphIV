@@ -117,7 +117,7 @@ The commonest faults were unlabeled statements and numbers absent from the parag
 
 ```sh
 uv run python scripts/mcp/serve-private.py --http --role api      # the six tools, at http://127.0.0.1:6767/mcp
-uv run python scripts/mcp/serve-private.py --http --role frontend # the webui over saved runs, at http://127.0.0.1:6969
+uv run python scripts/mcp/serve-private.py --http --role frontend # the GraphIV page and the library over saved runs, at http://127.0.0.1:6969
 claude mcp add --transport http graphiv http://127.0.0.1:6767/mcp
 ```
 

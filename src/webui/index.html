@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-palette="akiba" data-mode="dark">
+<html lang="en" data-palette="natsumikan" data-mode="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,16 +13,13 @@
 <link rel="stylesheet" href="report.css">
 </head>
 <body>
-<nav class="navbar">
-  <a class="brand" href="#/"><img src="icon.svg" alt="" width="26" height="26"><b>GraphIV</b><span>Research Library</span></a>
-  <span class="right">
-    <span class="swatches" id="swatches"></span>
-    <button class="pill sm" id="mode" title="Light or dark">&#9680;</button>
-  </span>
-</nav>
+<nav class="navbar" id="nav"></nav>
 <main id="view"></main>
 <button class="totop" id="totop" title="Back to the top" aria-label="Back to the top">&uarr;</button>
 
+<!-- kuroma.dev's palettes for the Aa menu, and Prism for the install commands -->
+<script src="vendor/themes.js"></script>
+<script src="vendor/prism.js"></script>
 <script src="vendor/marked.min.js"></script>
 <script src="app.js"></script>
 <script src="report.js"></script>

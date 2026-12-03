@@ -14,10 +14,11 @@ citations.py   list_citations, and the newer papers arguing with a table's paper
 graph.py       the citation graph among a run's papers, which save_report stores for the webui's timeline
 lineages.py    trace_lineages: the poset of citations with an intent among a field's past and present
 runs.py        the run under its uuid: its effort, every call, every quote under its label, its tables and draft
+categories.py  the arXiv categories a saved run is filed under, from the papers its report cites
 admin.py       the loopback listener the manager lists, reads and ends runs on
 relay.py       the public server's model, which hands every prompt back to the caller
-local.py       the caller's stdio server, answering a public server's prompts with the caller's own CLI
-dashboard.py   the read-only routes the webui fetches runs from
+local.py       the caller's stdio server and its skills installer, the graphiv-mcp package's entry point
+dashboard.py   the read-only routes the webui fetches runs from, and its files
 skills/        the agent's skills, one directory each, in the SKILL.md format
 prompts/       every prompt the tools send to the model, one markdown file each
 ```
@@ -72,6 +73,18 @@ The built-in tools are off so every answer comes from the corpus, and the skill 
 The question tool is off since a run has no one to answer it.
 The research skill goes in as instructions because an agent rarely loads an optional skill on its own.
 The output limits are raised so a long `read_paper` reply reaches the agent whole.
+
+## Connecting to a public server
+
+`packages/graphiv-mcp` builds `local.py`, `relay.py` and the skills into a package depending on `mcp` alone, so a caller installs it from forgejo with `uvx`.
+
+```sh
+claude mcp add graphiv -- uvx --from "git+https://git.kuroma.dev/kkuroma/graphiv#subdirectory=packages/graphiv-mcp" graphiv-mcp --cli claude
+uvx --from "git+https://git.kuroma.dev/kkuroma/graphiv#subdirectory=packages/graphiv-mcp" graphiv-mcp skills claude
+```
+
+`--url` defaults to `https://graphiv-mcp.kuroma.dev/mcp`, and `--cli` and `skills` take claude, opencode or codex.
+`codex exec` runs read-only with every tool feature disabled and each MCP server in the caller's codex config turned off by name.
 
 ## Connecting Claude Code
 

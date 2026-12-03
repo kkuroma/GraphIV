@@ -1,0 +1,28 @@
+# The stdio proxy a caller runs against a public GraphIV server, built from src/mcp with no copy
+[project]
+name = "graphiv-mcp"
+version = "0.1.0"
+description = "GraphIV's research tools over stdio, with every prompt answered by the caller's own coding agent"
+requires-python = ">=3.13"
+license = "AGPL-3.0-only"
+dependencies = ["mcp>=1.28.1,<2"]
+
+[project.scripts]
+graphiv-mcp = "src.mcp.local:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# only the proxy, the relay and the prompt key, so the install skips the corpus stack
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.targets.wheel.force-include]
+"../../src/__init__.py" = "src/__init__.py"
+"../../src/core/__init__.py" = "src/core/__init__.py"
+"../../src/core/llm.py" = "src/core/llm.py"
+"../../src/mcp/__init__.py" = "src/mcp/__init__.py"
+"../../src/mcp/local.py" = "src/mcp/local.py"
+"../../src/mcp/relay.py" = "src/mcp/relay.py"
+"../../src/mcp/skills" = "src/mcp/skills"

@@ -29,6 +29,8 @@ TYPES = {
     ".svg": "image/svg+xml",
 }
 FILES = ("report.md", "run.json", "calls.jsonl")
+# the page's vendored scripts: the markdown renderer, Prism, and kuroma.dev's palettes
+VENDOR = ("marked.min.js", "prism.js", "themes.js")
 
 
 def read_runs(root: Path) -> list[dict[str, Any]]:
@@ -66,6 +68,7 @@ def read_runs(root: Path) -> list[dict[str, Any]]:
                 "papers": len(parsed.get("papers") or {}),
                 "tables": len(parsed.get("tables") or []),
                 "lineages": len(parsed.get("lineages") or []),
+                "categories": [str(c) for c in parsed.get("categories") or []],
             }
         )
     return sorted(out, key=lambda row: row["saved"], reverse=True)
@@ -272,19 +275,21 @@ def mount(mcp: FastMCP, root: Path, pdfs: Path, fetch: bool = False) -> None:
         _ = request
         return FileResponse(HERE / "report.js", media_type=TYPES[".js"])
 
-    @mcp.custom_route("/vendor/marked.min.js", methods=["GET"])
-    async def markdown(request: Request) -> Response:
+    @mcp.custom_route("/vendor/{name}", methods=["GET"])
+    async def vendored(request: Request) -> Response:
         """
-        The markdown renderer the page draws a report with
+        One of the vendored scripts, named in VENDOR
 
         Args:
-            request: The http request, which carries nothing this reads.
+            request: The http request, whose path carries the file's name.
 
         Returns:
-            The file.
+            The file, or a 404 for any other name.
         """
-        _ = request
-        return FileResponse(HERE / "vendor/marked.min.js", media_type=TYPES[".js"])
+        name = str(request.path_params.get("name", ""))
+        if name not in VENDOR:
+            return JSONResponse({"error": "no such file"}, status_code=404)
+        return FileResponse(HERE / "vendor" / name, media_type=TYPES[".js"])
 
     @mcp.custom_route("/icon.svg", methods=["GET"])
     async def icon(request: Request) -> Response:

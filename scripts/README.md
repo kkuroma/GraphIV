@@ -61,7 +61,7 @@ uv run python scripts/graphiv_manager/main.py
 ```sh
 uv run python scripts/mcp/serve-private.py                         # stdio
 uv run python scripts/mcp/serve-private.py --http --role api       # the six tools
-uv run python scripts/mcp/serve-private.py --http --role frontend  # the dashboard, with no tools at all
+uv run python scripts/mcp/serve-private.py --http --role frontend  # the GraphIV page and the library, with no tools at all
 uv run python scripts/mcp/serve-public.py --port 8799              # the six tools with no model, writing nothing
 uv run python scripts/mcp/serve-local.py --url <public url>/mcp --cli claude --model haiku
 ```

@@ -9,7 +9,7 @@ h1, h2, h3 { font-family: var(--ui); }
 .rp { display: grid; gap: 22px; }
 .rp-top { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 22px; align-items: start; }
 /* the outline is a box that rides along with the sections, and leaves with them */
-.rp-outline { position: sticky; top: 74px; display: grid; gap: 1px; font-size: 13px; padding: 8px 6px 8px 0; background: var(--mantle); border: 1px solid var(--surface1); border-radius: var(--radius); max-height: calc(100vh - 96px); overflow: auto; }
+.rp-outline { position: sticky; top: 86px; display: grid; gap: 1px; font-size: 13px; padding: 8px 6px 8px 0; background: var(--mantle); border: 1px solid var(--surface1); border-radius: var(--radius); max-height: calc(100vh - 108px); overflow: auto; }
 .rp-outline a { color: var(--subtext0); text-decoration: none; padding: 5px 10px; margin-left: -1px; border-left: 2px solid transparent; line-height: 1.35; }
 .rp-outline a:hover { color: var(--text); }
 .rp-outline a.on { color: var(--primary); border-left-color: var(--primary); }

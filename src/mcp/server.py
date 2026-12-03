@@ -25,7 +25,18 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from src.core.config import load_config
 from src.core.embed import HOLDS
-from src.mcp import admin, citations, graph, lineages, read, recall, relay, runs, search
+from src.mcp import (
+    admin,
+    categories,
+    citations,
+    graph,
+    lineages,
+    read,
+    recall,
+    relay,
+    runs,
+    search,
+)
 from src.mcp.context import PUBLIC, Context, config_path, load
 from src.mcp.dashboard import mount
 from src.mcp.papers import Filter, read_records
@@ -607,7 +618,8 @@ async def save_report(  # noqa: D417
         labels = {c for b in blocks for c in cites_of(b)[0]}
         cited = {run.evidence[m].arxiv_id for m in labels if m in run.evidence}
         run.graph = graph.citation_graph(load(), run.served, set(run.papers), cited)
-        _ = runs.write(load().runs, run, str(draft["question"]), markdown, kept, tldr)
+        folder = runs.write(load().runs, run, str(draft["question"]), markdown, kept, tldr)
+        _ = await to_thread.run_sync(categories.file_run, folder, load().dsn)
         reply += "\nThe run is done."
     run.log("save_report", {"report": report, "patch": patch}, reply, began)
     if run.folder is not None:
@@ -710,6 +722,7 @@ def run(http: bool = False, role: str = "both", port: int = 0) -> None:
     written = root()
     if written is not None:
         runs.adopt(written)
+        LOG.info("filed %d runs under their categories", categories.file_all(written, load().dsn))
     LOG.info(
         "serving %d tools on %s:%d",
         len(mcp._tool_manager.list_tools()),

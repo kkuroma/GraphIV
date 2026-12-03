@@ -54,7 +54,7 @@ A key the module does not declare fails evaluation, and `nix flake check` holds 
 | `graphiv-venv` | | A oneshot running `graphiv-sync` into `venvDir`, which every unit below requires |
 | `graphiv-api` | `serve.API_PORT`, 6767 | The six tools, the database, the graph export |
 | `graphiv-public` | `serve.PUBLIC_PORT` | The six tools with no model, every prompt handed back to the caller, when `public.enable` is set |
-| `graphiv-frontend` | `serve.FRONTEND_PORT`, 6969 | The dashboard, from a second process registering no tools |
+| `graphiv-frontend` | `serve.FRONTEND_PORT`, 6969 | The GraphIV page at `/`, the install commands over the research library, from a second process registering no tools |
 | `graphiv-manager` | `manager.PORT`, 6868 | The snapshot fetch and every preprocess stage, on the GPU |
 | `graphiv-graph` | | A path unit restarting both tool servers when the graph export is rewritten |
 | `graphiv-config` | | A path unit restarting every server when the config override is rewritten |

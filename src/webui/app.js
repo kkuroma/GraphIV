@@ -19,6 +19,8 @@ const INTENTS = { extends: "extends", critiques: "critiques", compares: "compare
 
 let runs = [];
 let filter = "";
+// the arXiv categories the filter keeps, none meaning every run
+const picked = new Set();
 let run = null;
 let cites = {};
 
@@ -45,47 +47,160 @@ function when(iso) {
 
 // -- theme -----------------------------------------------------------------------------------
 
+// the palette and mode live in kuroma.dev's website-state, so the GraphIV page and the library share them
+const STATE = "website-state";
+
+function readState() {
+  try {
+    return JSON.parse(localStorage.getItem(STATE)) || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+// writes a choice back under kuroma.dev's names, with the palette cache its pre-paint boot reads
+function saveState(changes) {
+  const s = Object.assign(readState(), changes);
+  if (typeof THEMES !== "undefined" && THEMES[s.theme]) s.paletteCache = { theme: s.theme, light: THEMES[s.theme].light, dark: THEMES[s.theme].dark };
+  try {
+    localStorage.setItem(STATE, JSON.stringify(s));
+  } catch (e) { /* a private window forgets, which costs nothing */ }
+}
+
+const themeName = (palette) => palette[0].toUpperCase() + palette.slice(1);
+// kuroma.dev's text sizes, its breakpoints and its grid estimate, which its navbar and header scale by
+const SIZES = { small: "14px", medium: "16px", large: "18px", xlarge: "20px" };
+const MODES = [["light", "Light"], ["dark", "Dark"], ["system", "Auto"]];
+const SIZE_NAMES = [["small", "S"], ["medium", "M"], ["large", "L"], ["xlarge", "XL"]];
+// kuroma.dev's own navigation, this page being its GraphIV tab
+const NAVIGATION = [
+  { text: "Home", href: "https://kuroma.dev/#/" },
+  { text: "Projects", href: "https://kuroma.dev/#/projects" },
+  { text: "Blog", href: "https://kuroma.dev/#/blog" },
+  { text: "Origami", href: "https://kuroma.dev/#/origami" },
+  { text: "Services", href: "https://kuroma.dev/#/services" },
+  { text: "GraphIV", href: "#/", active: true },
+];
+const FORGEJO = "https://git.kuroma.dev/kkuroma/graphiv";
+const FROM = `git+${FORGEJO}#subdirectory=packages/graphiv-mcp`;
+// a standard run whose report the Demo button opens
+const DEMO = "a20206ed-7c7b-4b32-bbe0-2d93b4046644";
+const INSTALL = {
+  "Claude Code": [
+    ["bash", `claude mcp add graphiv -- uvx --from "${FROM}" graphiv-mcp --cli claude\nuvx --from "${FROM}" graphiv-mcp skills claude`],
+  ],
+  opencode: [
+    ["json", `{ "mcp": { "graphiv": { "type": "local", "command": ["uvx", "--from", "${FROM}", "graphiv-mcp", "--cli", "opencode"] } } }`],
+    ["bash", `uvx --from "${FROM}" graphiv-mcp skills opencode`],
+  ],
+  Codex: [
+    ["bash", `codex mcp add graphiv -- uvx --from "${FROM}" graphiv-mcp --cli codex\nuvx --from "${FROM}" graphiv-mcp skills codex`],
+  ],
+};
+const look = { palette: "natsumikan", variant: "system", size: "medium", wide: null };
+
 function apply(palette, mode) {
   document.documentElement.dataset.palette = palette;
   document.documentElement.dataset.mode = mode;
-  try {
-    localStorage.setItem("graphiv.palette", palette);
-    localStorage.setItem("graphiv.mode", mode);
-  } catch (e) { /* a private window forgets, which costs nothing */ }
-  for (const b of document.querySelectorAll(".swatch")) b.setAttribute("aria-pressed", String(b.dataset.palette === palette));
+}
+
+const effective = () => (look.variant === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : look.variant);
+
+// the palette, mode and text size as kuroma.dev applies them, its root font size included
+function applyLook() {
+  apply(look.palette, effective());
+  const w = innerWidth;
+  const small = w < 768;
+  const cols = small ? 4 : w < 1024 ? 8 : 12;
+  const scale = Math.min(1, Math.max(0.65, w / ((small ? 32 : 64) + (cols - 1) * (small ? 12 : 16) + 100 * cols)));
+  const root = document.documentElement.style;
+  root.setProperty("--font-size-base", SIZES[look.size] || SIZES.medium);
+  root.setProperty("--content-scale", scale.toFixed(3));
+  // the library itself is sized in px, so a text size scales it as a whole
+  document.getElementById("view").style.zoom = String(parseFloat(SIZES[look.size] || SIZES.medium) / 16);
+  for (const b of document.querySelectorAll(".settings-menu .swatch")) b.classList.toggle("active", b.dataset.palette === look.palette);
+  for (const seg of document.querySelectorAll(".settings-menu .seg")) {
+    const now = seg.dataset.group === "mode" ? look.variant : look.size;
+    for (const b of seg.querySelectorAll(".seg-btn")) b.classList.toggle("active", b.dataset.value === now);
+  }
+}
+
+function segment(group, options) {
+  const buttons = options.map(([value, label]) => `<button class="seg-btn" data-value="${value}">${label}</button>`).join("");
+  return `<div class="seg" data-group="${group}">${buttons}</div>`;
+}
+
+// kuroma.dev's navbar: links left, the page name centered on a wide screen, a hamburger below 1024px, and the Aa menu
+function navbar() {
+  const wide = innerWidth >= 1024;
+  look.wide = wide;
+  const links = NAVIGATION.map((n) => `<a href="${n.href}"${n.active ? ' class="active"' : ""}>${n.text}</a>`).join("");
+  const swatches = PALETTES.map((name) => {
+    const t = typeof THEMES !== "undefined" ? THEMES[themeName(name)] : null;
+    const fill = t ? `linear-gradient(135deg, ${t.light.primary} 50%, ${t.dark.primary} 50%)` : SEEDS[name];
+    return `<button class="swatch" data-palette="${name}" title="${themeName(name)}" style="background: ${fill}"></button>`;
+  }).join("");
+  const bars = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 12h18M3 6h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  document.getElementById("nav").innerHTML = `
+    <div class="navbar-left">${wide ? links : `<button class="hamburger" aria-label="Toggle navigation menu">${bars}</button><div class="mobile-menu" id="mobile-menu">${links}</div>`}</div>
+    <div class="navbar-center"${wide ? "" : ' style="flex: 0"'}>${wide ? "<p>Kuroma.dev - GraphIV</p>" : ""}</div>
+    <div class="navbar-right">
+      <details class="settings-menu" id="settings-menu"><summary class="settings-toggle" title="Appearance">Aa</summary>
+        <div class="settings-body">
+          <div class="settings-label">Palette</div><div class="settings-row">${swatches}</div>
+          <div class="settings-label">Mode</div>${segment("mode", MODES)}
+          <div class="settings-label">Text size</div>${segment("size", SIZE_NAMES)}
+        </div>
+      </details>
+    </div>`;
+  applyLook();
 }
 
 function theme() {
-  let palette = "akiba";
-  let mode = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  try {
-    palette = localStorage.getItem("graphiv.palette") || palette;
-    mode = localStorage.getItem("graphiv.mode") || mode;
-  } catch (e) { /* as above */ }
+  const s = readState();
+  const saved = String(s.theme || "").toLowerCase();
+  look.palette = PALETTES.includes(saved) ? saved : "natsumikan";
+  look.variant = ["light", "dark", "system"].includes(s.variant) ? s.variant : "system";
+  look.size = SIZES[s.fontSize] ? s.fontSize : "medium";
   // a link can fix the theme, which is how one url captures any of the eight
   const asked = new URLSearchParams(location.search);
-  if (PALETTES.includes(asked.get("palette"))) palette = asked.get("palette");
-  if (["light", "dark"].includes(asked.get("mode"))) mode = asked.get("mode");
-  const holder = document.getElementById("swatches");
-  for (const name of PALETTES) {
-    const b = document.createElement("button");
-    b.className = "swatch";
-    b.dataset.palette = name;
-    b.title = name;
-    b.style.background = SEEDS[name];
-    b.onclick = () => apply(name, document.documentElement.dataset.mode);
-    holder.append(b);
-  }
-  document.getElementById("mode").onclick = () =>
-    apply(document.documentElement.dataset.palette, document.documentElement.dataset.mode === "dark" ? "light" : "dark");
-  apply(palette, mode);
+  if (PALETTES.includes(asked.get("palette"))) look.palette = asked.get("palette");
+  if (["light", "dark"].includes(asked.get("mode"))) look.variant = asked.get("mode");
+  navbar();
+  document.getElementById("nav").addEventListener("click", (e) => {
+    const swatch = e.target.closest(".swatch");
+    const seg = e.target.closest(".seg-btn");
+    if (e.target.closest(".hamburger")) document.getElementById("mobile-menu").classList.toggle("active");
+    if (swatch) {
+      look.palette = swatch.dataset.palette;
+      saveState({ theme: themeName(look.palette) });
+    } else if (seg && seg.parentElement.dataset.group === "mode") {
+      look.variant = seg.dataset.value;
+      saveState({ variant: look.variant });
+    } else if (seg) {
+      look.size = seg.dataset.value;
+      saveState({ fontSize: look.size });
+    } else return;
+    applyLook();
+  });
+  // the Aa menu and the mobile menu close on a click anywhere else, as on kuroma.dev
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#settings-menu")) document.getElementById("settings-menu")?.removeAttribute("open");
+    if (!e.target.closest(".navbar-left")) document.getElementById("mobile-menu")?.classList.remove("active");
+  });
+  addEventListener("resize", () => (innerWidth >= 1024) !== look.wide ? navbar() : applyLook());
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyLook);
 }
 
 // -- the library -----------------------------------------------------------------------------
 
 function libraryCards() {
   const wanted = filter.trim().toLowerCase();
-  const shown = runs.filter((r) => !wanted || `${r.question} ${r.tldr || ""}`.toLowerCase().includes(wanted));
+  const shown = runs.filter(
+    (r) =>
+      (!wanted || `${r.question} ${r.tldr || ""}`.toLowerCase().includes(wanted)) &&
+      (!picked.size || (r.categories || []).some((c) => picked.has(c))),
+  );
   const cards = shown.map((r) => `
     <a class="card" href="#/run/${encodeURIComponent(r.slug)}/report">
       <h2>${esc(asked(r.question))}</h2>
@@ -102,18 +217,103 @@ function libraryCards() {
   return cards || `<p class="empty">${runs.length ? "No question matches." : "No saved runs yet."}</p>`;
 }
 
+// every category the runs are filed under, the most common first, each a checkbox in the filter
+function filterOptions() {
+  const counts = {};
+  for (const r of runs) for (const c of r.categories || []) counts[c] = (counts[c] || 0) + 1;
+  const rows = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([c, n]) => `<label class="filter-row"><input type="checkbox" value="${esc(c)}"${picked.has(c) ? " checked" : ""}><span>${esc(c)}</span><span class="filter-count">${n}</span></label>`)
+    .join("");
+  return rows || '<p class="empty">No run is filed under a category yet.</p>';
+}
+
+// one code block as kuroma.dev draws it: Prism colors and a copy button
+function codeBlock(language, code) {
+  const lit = typeof Prism !== "undefined" && Prism.languages[language] ? Prism.highlight(code, Prism.languages[language], language) : esc(code);
+  return `<pre class="code"><button class="code-copy" title="Copy to clipboard">Copy</button><code class="language-${language}">${lit}</code></pre>`;
+}
+
+// the install commands, one tab per client on kuroma.dev's segmented control
+function installCard() {
+  const names = Object.keys(INSTALL);
+  const tabs = names.map((n, i) => `<button class="seg-btn${i ? "" : " active"}" data-client="${i}">${n}</button>`).join("");
+  const panels = names.map((n, i) => `<div class="install-panel" data-client="${i}"${i ? " hidden" : ""}>${INSTALL[n].map(([l, c]) => codeBlock(l, c)).join("")}</div>`).join("");
+  return `<section class="install"><h2>Installation</h2><div class="seg install-tabs">${tabs}</div>${panels}</section>`;
+}
+
+const filterLabel = () => (picked.size ? `Filter · ${picked.size}` : "Filter");
+
+function closeFilter() {
+  const pop = document.getElementById("filterpop");
+  if (!pop || pop.hidden) return;
+  pop.hidden = true;
+  document.getElementById("filterbtn").setAttribute("aria-expanded", "false");
+}
+
 function library() {
   document.getElementById("view").innerHTML = `
     <section class="hero">
-      <h1>Research library</h1>
-      <p class="sub">Every report GraphIV saved, each citation traced to the paragraph it came from.</p>
-      <div class="searchwrap"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="q" type="search" placeholder="Search questions" value="${esc(filter)}"></div>
+      <div class="header"><h1>GraphIV</h1><hr><p class="subtitle">Deep research tool suite built on top of arXiv's labeled citation graph</p>
+        <div class="header-buttons">
+          <a class="back-button" href="${FORGEJO}">Code</a>
+          <a class="back-button" href="${FORGEJO}/src/branch/main/paper/main.pdf">Paper</a>
+          <a class="back-button" href="#/run/${DEMO}/report">Demo</a>
+        </div>
+      </div>
+      ${installCard()}
+      <div class="findrow">
+        <div class="searchwrap"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="q" type="search" placeholder="Search questions" value="${esc(filter)}"></div>
+        <div class="filterwrap">
+          <button class="pill${picked.size ? " on" : ""}" id="filterbtn" aria-haspopup="true" aria-expanded="false">${filterLabel()}</button>
+          <div class="filterpop" id="filterpop" hidden>
+            <div class="filter-head"><b>Categories</b><button class="pill sm" id="filterclear">Clear</button></div>
+            <div class="filter-list">${filterOptions()}</div>
+          </div>
+        </div>
+      </div>
     </section>
     <div class="grid">${libraryCards()}</div>`;
   const box = document.getElementById("q");
+  const grid = () => (document.querySelector("#view .grid").innerHTML = libraryCards());
   // only the cards redraw, so the box keeps its caret while typing
-  box.oninput = () => { filter = box.value; document.querySelector("#view .grid").innerHTML = libraryCards(); };
+  box.oninput = () => { filter = box.value; grid(); };
+  const install = document.querySelector("#view .install");
+  install.onclick = async (e) => {
+    const tab = e.target.closest(".seg-btn");
+    const copy = e.target.closest(".code-copy");
+    if (tab) {
+      for (const b of install.querySelectorAll(".seg-btn")) b.classList.toggle("active", b === tab);
+      for (const p of install.querySelectorAll(".install-panel")) p.hidden = p.dataset.client !== tab.dataset.client;
+    }
+    if (copy) {
+      try {
+        await navigator.clipboard.writeText(copy.nextElementSibling.textContent);
+        copy.textContent = "Copied";
+        setTimeout(() => (copy.textContent = "Copy"), 2000);
+      } catch (err) { /* a page without clipboard access keeps the text selectable */ }
+    }
+  };
+  const button = document.getElementById("filterbtn");
+  const pop = document.getElementById("filterpop");
+  const relabel = () => { button.textContent = filterLabel(); button.classList.toggle("on", picked.size > 0); };
+  button.onclick = () => {
+    pop.hidden = !pop.hidden;
+    button.setAttribute("aria-expanded", String(!pop.hidden));
+  };
+  pop.onchange = (e) => {
+    if (e.target.checked) picked.add(e.target.value);
+    else picked.delete(e.target.value);
+    relabel();
+    grid();
+  };
+  document.getElementById("filterclear").onclick = () => {
+    picked.clear();
+    for (const c of pop.querySelectorAll("input")) c.checked = false;
+    relabel();
+    grid();
+  };
 }
 
 // -- one run ---------------------------------------------------------------------------------
@@ -723,7 +923,7 @@ function timelineTab() {
 
 function drawGraph() {
   const host = document.getElementById("gwrap");
-  const g = run.graph;
+  const g = run && run.graph;
   if (!host || !g) return;
   const line = linesOf().find((l) => l.id === pickedLine);
   const onLine = new Set(line ? line.papers : []);
@@ -874,5 +1074,7 @@ async function route() {
 
 theme();
 window.addEventListener("hashchange", route);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") clearInspector(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { clearInspector(); closeFilter(); } });
+// the filter closes on a click anywhere outside it
+document.addEventListener("click", (e) => { if (!e.target.closest(".filterwrap")) closeFilter(); });
 route();
