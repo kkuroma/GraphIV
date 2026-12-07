@@ -227,6 +227,16 @@ def test_rerank_caps_citations_at_the_query_date(graph: GraphExport, pool: list[
     assert early["hub"][0] == 0.0
 
 
+def test_rerank_drops_a_paper_the_export_lacks(graph: GraphExport, pool: list[Paper]) -> None:
+    """
+    A paper embedded after the export was written is left out rather than failing the call
+    """
+    late = pool[0].model_copy(update={"arxiv_id": "p99"})
+    got = GraphScorer(graph, core=2).rerank(_query(), [*pool, late], None)
+    assert len(got) == 8
+    assert "p99" not in {p.arxiv_id for p in got}
+
+
 def test_rerank_returns_nothing_for_an_empty_pool(graph: GraphExport) -> None:
     """
     An empty pool is not an error

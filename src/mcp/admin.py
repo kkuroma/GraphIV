@@ -1,5 +1,5 @@
 """
-The loopback listener the manager lists, reads and ends a server's runs on
+The loopback listener the manager handles runs on and the graph unit reloads the export on
 
 It never binds past 127.0.0.1, since ending or forgetting a run takes no other check
 """
@@ -9,12 +9,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from anyio import to_thread
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from src.mcp import runs
+from src.mcp import context, runs
 from src.mcp.dashboard import page_of
 
 HOST = "127.0.0.1"
@@ -142,8 +143,22 @@ def app(root: Path | None) -> Starlette:
             gone = runs.RUNS.pop(str(request.path_params.get("run", "")), None)
         return JSONResponse({"forgot": gone is not None})
 
+    async def reload(request: Request) -> Response:
+        """
+        Swaps in the graph export on disk, leaving every running call on the old one
+
+        Args:
+            request: The request, which carries nothing this reads.
+
+        Returns:
+            How many papers the new export holds.
+        """
+        _ = request
+        return JSONResponse({"papers": await to_thread.run_sync(context.reload_graph)})
+
     return Starlette(
         routes=[
+            Route("/graph/reload", reload, methods=["POST"]),
             Route("/runs", listing, methods=["GET"]),
             Route("/runs/{run}", one, methods=["GET"]),
             Route("/runs/{run}/end", end, methods=["POST"]),

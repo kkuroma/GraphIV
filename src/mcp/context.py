@@ -7,8 +7,8 @@ The config path comes from GRAPHIV_CONFIG when set, which is how a deployment ha
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
-from functools import lru_cache
+import threading
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,10 @@ REPO = Path(__file__).resolve().parents[2]
 MODES = ("focused", "survey", "frontier", "consensus")
 # a public server holds no model and writes nothing, so the caller's own model answers its prompts
 PUBLIC = os.environ.get("GRAPHIV_PUBLIC") == "1"
+# the context every new call reads, swapped whole when the graph export is reloaded
+HELD: dict[str, Context] = {}
+OPENING = threading.Lock()
+RELOADING = threading.Lock()
 
 
 def prompt(name: str) -> str:
@@ -95,26 +99,42 @@ class Context:
         return embed_documents(self.embedder, texts)
 
 
-@lru_cache(maxsize=1)
-def load() -> Context:
+def pipelines(config: dict[str, Any], graph: GraphExport) -> dict[str, PaperQuery]:
     """
-    Opens everything once
+    One pipeline per mode over a graph export
+
+    Args:
+        config: The whole config.
+        graph: The export the pipelines score with.
+
+    Returns:
+        Pipeline by mode.
+    """
+    recipes = Path(str(config["serve"]["RECIPE_PATH"]))
+    dsn = str(config["database"]["PG_DEST"])
+    return {
+        mode: build_pipeline(read_recipe(recipes / f"{mode}.toml"), config["retrieve"], graph, dsn)
+        for mode in MODES
+    }
+
+
+def open_context() -> Context:
+    """
+    Opens everything
 
     Returns:
         The context every tool reads.
     """
     config = load_config(str(config_path()))
     serve, retrieve = config["serve"], config["retrieve"]
-    dsn = str(config["database"]["PG_DEST"])
     graph = load_graph_export(str(Path(str(config["dataset"]["GRAPH_PATH"]))))
     recipes = Path(str(serve["RECIPE_PATH"]))
     recipe = {mode: read_recipe(recipes / f"{mode}.toml") for mode in MODES}
-    pipes = {mode: build_pipeline(recipe[mode], retrieve, graph, dsn) for mode in MODES}
     weights = {m: {k.lower(): float(v) for k, v in r["weights"].items()} for m, r in recipe.items()}
     ends = config["endpoints"]
     return Context(
         config=config,
-        dsn=dsn,
+        dsn=str(config["database"]["PG_DEST"]),
         graph=graph,
         model=(
             Relay({})
@@ -126,7 +146,7 @@ def load() -> Context:
                 str(ends["LLM_API_KEY"]),
             )
         ),
-        pipes=pipes,
+        pipes=pipelines(config, graph),
         weights=weights,
         seed_limit=int(retrieve["COSINE_LIMIT"]),
         html=Path(str(config["dataset"]["HTML_PATH"])),
@@ -136,3 +156,34 @@ def load() -> Context:
         fetch=bool(serve.get("FETCH", False)) and not PUBLIC,
         embedder=EmbeddingEndpoint.from_config(config),
     )
+
+
+def load() -> Context:
+    """
+    The context, opened on the first call
+
+    Returns:
+        The context every tool reads.
+    """
+    with OPENING:
+        if "context" not in HELD:
+            HELD["context"] = open_context()
+        return HELD["context"]
+
+
+def reload_graph() -> int:
+    """
+    Opens the graph export again and swaps it in for every call that starts afterward
+
+    A call that already took the context finishes on the old export.
+
+    Returns:
+        How many papers the new export holds.
+    """
+    with RELOADING:
+        held = load()
+        graph = load_graph_export(str(Path(str(held.config["dataset"]["GRAPH_PATH"]))))
+        fresh = replace(held, graph=graph, pipes=pipelines(held.config, graph))
+        with OPENING:
+            HELD["context"] = fresh
+        return len(graph.ids)

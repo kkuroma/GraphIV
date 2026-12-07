@@ -272,7 +272,7 @@ in
       '';
 
       restartOnExport = opt types.bool true ''
-        Restart the api when the graph export is rewritten, since it loads the file once at start.
+        Reload the graph export into the running servers when it is rewritten, letting running calls finish.
       '';
     };
 
@@ -721,9 +721,20 @@ in
     };
 
     systemd.services.graphiv-graph = lib.mkIf (cfg.api.enable && cfg.api.restartOnExport) {
-      description = "Restart the tool servers onto a new graph export";
+      description = "Reload a new graph export into the tool servers";
       serviceConfig.Type = "oneshot";
-      script = "systemctl try-restart graphiv-api.service graphiv-public.service";
+      path = [ pkgs.curl ];
+      script = lib.concatMapStringsSep "\n" ({ unit, port }:
+        if port == 0 then "systemctl try-restart ${unit}.service"
+        else ''
+          if systemctl is-active --quiet ${unit}.service; then
+            curl -fsS -X POST http://127.0.0.1:${toString port}/graph/reload \
+              || systemctl try-restart ${unit}.service
+          fi
+        '') [
+        { unit = "graphiv-api"; port = s.serve.ADMIN_PORT; }
+        { unit = "graphiv-public"; port = s.serve.PUBLIC_ADMIN_PORT; }
+      ];
     };
   };
 }

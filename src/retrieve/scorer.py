@@ -278,6 +278,8 @@ class GraphScorer:
         """
         Cuts the pool to `limit` by the graph score, leaving every term on the Paper
 
+        A paper the export does not hold yet is dropped, so it joins once the export lands.
+
         Args:
             query: The embedded question, whose `max_date` caps recency and the citation count.
             papers: The pool as the steps above left it.
@@ -286,8 +288,8 @@ class GraphScorer:
         Returns:
             At most `limit` papers, best first.
         """
-        hidden = set(self.blocked)
-        papers = [p for p in papers if p.arxiv_id not in hidden]
+        hidden, index = set(self.blocked), self.graph.index
+        papers = [p for p in papers if p.arxiv_id not in hidden and p.arxiv_id in index]
         if not papers:
             return []
         rows = self.get_paper_rows(papers)
