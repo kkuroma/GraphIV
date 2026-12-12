@@ -62,6 +62,7 @@ COMMANDS = {
     "claude": [
         "claude",
         "-p",
+        "--no-session-persistence",
         "--output-format",
         "text",
         "--tools",
@@ -96,6 +97,7 @@ ENVIRONMENT = {
 # prompts answered at once
 PARALLEL = 4
 URL = "https://graphiv-mcp.kuroma.dev/mcp"
+BLANK = Path(tempfile.gettempdir()) / "graphiv-relay"
 SKILLS = Path(__file__).resolve().parent / "skills"
 
 
@@ -186,13 +188,13 @@ async def answer_all(cli: str, model: str, asked: list[dict[str, Any]]) -> dict[
         Reply by prompt key.
     """
     gate = asyncio.Semaphore(PARALLEL)
-    with tempfile.TemporaryDirectory(prefix="graphiv-") as blank:
+    BLANK.mkdir(exist_ok=True)
 
-        async def one(item: dict[str, Any]) -> tuple[str, str]:
-            async with gate:
-                return str(item["key"]), await answer(cli, model, str(item["prompt"]), Path(blank))
+    async def one(item: dict[str, Any]) -> tuple[str, str]:
+        async with gate:
+            return str(item["key"]), await answer(cli, model, str(item["prompt"]), BLANK)
 
-        return dict(await asyncio.gather(*(one(a) for a in asked)))
+    return dict(await asyncio.gather(*(one(a) for a in asked)))
 
 
 def text_of(result: types.CallToolResult) -> str:

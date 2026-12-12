@@ -1,7 +1,7 @@
 # The stdio proxy a caller runs against a public GraphIV server, built from src/mcp with no copy
 [project]
 name = "graphiv-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "GraphIV's research tools over stdio, with every prompt answered by the caller's own coding agent"
 requires-python = ">=3.13"
 license = "AGPL-3.0-only"

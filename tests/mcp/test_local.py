@@ -53,3 +53,12 @@ def test_codex_turns_off_each_server_the_caller_configured(tmp_path, monkeypatch
 def test_codex_without_a_config_needs_no_flags(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     assert local.codex_servers_off() == []
+
+
+def test_no_relay_answer_leaves_a_saved_session():
+    assert "--no-session-persistence" in local.COMMANDS["claude"]
+    assert "--ephemeral" in local.COMMANDS["codex"]
+
+
+def test_every_relay_answer_runs_in_one_fixed_directory():
+    assert local.BLANK.name == "graphiv-relay"
