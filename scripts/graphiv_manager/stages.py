@@ -23,7 +23,6 @@ RATES = {
     "papers.2": 5.91,
     "tree.0": 4167.0,
     "citations.1": 1762.0,
-    "citations.relabel": 1762.0,
 }
 # resolved citations per paper across the corpus, which is what a delta's labeling queue grows by
 CITES_PER_PAPER = 23.6
@@ -56,6 +55,8 @@ class Stage:
     disks: tuple[str, ...] = ("State",)
     # runs only from its own button, never as part of a table or of every stage
     alone: bool = False
+    # the stages that finish before this one starts, which the update tab draws as its edges
+    needs: tuple[str, ...] = ()
 
     def command(self) -> str:
         """
@@ -99,6 +100,7 @@ STAGES = [
         queue="snapshot",
         note="a new version also deletes that paper's files and its outgoing citations",
         disks=("State", "Snapshot"),
+        needs=("papers.fetch",),
     ),
     Stage(
         key="papers.1",
@@ -110,6 +112,7 @@ STAGES = [
         fetches="PDFs from the arXiv bulk mirror, falling back to v1 when the latest is missing",
         queue="papers.0",
         disks=("State", "PDF storage"),
+        needs=("papers.0",),
     ),
     Stage(
         key="papers.2",
@@ -122,6 +125,7 @@ STAGES = [
         queue="papers.1",
         note="about 60% land, and a paper with no render stays queued for the next run",
         disks=("State", "HTML storage"),
+        needs=("papers.1",),
     ),
     Stage(
         key="papers.3",
@@ -132,6 +136,7 @@ STAGES = [
         writes="papers.embed_full and papers.stage to 3",
         fetches="nothing, the embedding endpoint is local",
         queue="papers.2",
+        needs=("papers.2",),
     ),
     Stage(
         key="papers.4",
@@ -142,6 +147,7 @@ STAGES = [
         writes="papers.survey_probability and papers.stage to 4",
         fetches="nothing, the classifier runs on the GPU",
         queue="papers.3",
+        needs=("papers.3",),
     ),
     Stage(
         key="tree.0",
@@ -153,6 +159,7 @@ STAGES = [
         fetches="nothing",
         queue="embedded",
         note="refuses to start while any paper sits at stage 2",
+        needs=("papers.3",),
     ),
     Stage(
         key="tree.1",
@@ -164,6 +171,7 @@ STAGES = [
         fetches="nothing",
         queue="tree.0",
         note="reclusters the whole corpus, since a partial fit would renumber the leaves",
+        needs=("tree.0",),
     ),
     Stage(
         key="tree.2",
@@ -175,6 +183,7 @@ STAGES = [
         fetches="nothing, the language model is local",
         queue="names",
         note="refuses to start while any row sits at stage 0",
+        needs=("tree.1",),
     ),
     Stage(
         key="citations.0",
@@ -186,6 +195,7 @@ STAGES = [
         fetches="nothing, it reads the html on disk",
         queue="unparsed",
         disks=("State", "HTML storage"),
+        needs=("papers.3",),
     ),
     Stage(
         key="citations.1",
@@ -196,6 +206,7 @@ STAGES = [
         writes="citations.intent, intent_score and stage to 1",
         fetches="nothing, the labeler runs on the GPU",
         queue="unlabeled",
+        needs=("citations.0",),
     ),
     Stage(
         key="citations.2",
@@ -207,20 +218,7 @@ STAGES = [
         fetches="nothing",
         queue="export",
         note="graphiv-api reads the new file only after it restarts",
-    ),
-    Stage(
-        key="citations.relabel",
-        table="citations",
-        label="Relabel every citation",
-        script=f"{C}/stage1_label_citation.py",
-        args=["--relabel"],
-        resume_args=[],
-        reads="every resolved citation, after resetting them to stage 0",
-        writes="citations.intent, intent_score and stage for every resolved row",
-        fetches="nothing",
-        queue="resolved",
-        note="follows a new labeler checkpoint, and a resumed run keeps the rows already done",
-        delta=False,
+        needs=("papers.4", "tree.1", "citations.1"),
     ),
     Stage(
         key="export.0",
@@ -228,10 +226,10 @@ STAGES = [
         label="Dump the database",
         script=f"{X}/stage0_dump_database.py",
         reads="every table in the database, from one snapshot of it",
-        writes="graphiv-<date>.dump under EXPORT_PATH, a pg_dump custom archive at zstd:3",
+        writes="graphiv-<date>/graphiv-<date>.dump, a pg_dump custom archive at zstd:3",
         fetches="nothing",
         queue="database",
-        note="the full backup, sentences included, which docs/01_preprocessing.md restores",
+        note="<date> is the newest paper, and the dump is the full backup, sentences included",
         delta=False,
         disks=("State", "Export"),
     ),
@@ -241,7 +239,7 @@ STAGES = [
         label="Export to Parquet",
         script=f"{X}/stage1_export_parquet.py",
         reads="papers at stage 3 or later, their topics, and the citations between them",
-        writes="graphiv-<date>/ under EXPORT_PATH: papers, topics, citations and both classifiers",
+        writes="hf/data/, and the classifiers under hf/citation_intent/ and hf/survey/",
         fetches="the classifiers' base config from the hub when it is not cached",
         queue="exportable",
         note="citation sentences stay out, since they are the papers' own text",
@@ -253,8 +251,8 @@ STAGES = [
         table="export",
         label="Export the benchmarks",
         script=f"{X}/stage2_export_benchmarks.py",
-        reads="every review dated up to [benchmarks] CUTOFF and its resolved references",
-        writes="graphiv-benchmarks-<cutoff>/ under EXPORT_PATH, a Parquet per benchmark and split",
+        reads="every review up to the export's newest paper and its resolved references",
+        writes="graphiv-<date>/hf/benchmarks/, a Parquet per benchmark and split",
         fetches="one question per case from the router, cached so a rerun asks only for new cases",
         queue="",
         note="Dry run counts the cases and their splits without writing",
@@ -264,9 +262,22 @@ STAGES = [
     Stage(
         key="export.3",
         table="export",
+        label="Draw the cards",
+        script=f"{X}/stage3_render_cards.py",
+        reads="the export's own Parquet and what each stage before it recorded",
+        writes="each hf/<repo>/README.md and its figures, then manifest.json",
+        fetches="nothing",
+        queue="",
+        note="the manifest marks the export finished, and only the newest [export] KEEP stay",
+        delta=False,
+        disks=("State", "Export"),
+    ),
+    Stage(
+        key="export.4",
+        table="export",
         label="Publish to Hugging Face",
-        script=f"{X}/stage3_publish_hf.py",
-        reads="the newest graphiv-<date>/ and graphiv-benchmarks-<cutoff>/, and the cards",
+        script=f"{X}/stage4_publish_hf.py",
+        reads="the newest finished graphiv-<date>/, each repo from its hf/<repo>/",
         writes="nothing on this machine",
         fetches="uploads every changed file to the four repos in [export], then tags them",
         queue="",
@@ -278,6 +289,8 @@ STAGES = [
     ),
 ]
 BY_KEY = {s.key: s for s in STAGES}
+# an update is finished once both of these are, which the update tab draws as its last node
+FINISH = ("tree.2", "citations.2")
 TABLES = {
     "papers": "Papers",
     "tree": "Topic tree",

@@ -14,9 +14,9 @@ import signal
 import subprocess
 import sys
 import time
-from datetime import date
 from pathlib import Path
 
+import layout
 import psycopg
 
 from src.core.config import load_config
@@ -137,15 +137,18 @@ def dump(dsn: str, target: Path) -> None:
 
 def main() -> None:
     """
-    Read the config, then dump the database to graphiv-<date>.dump under EXPORT_PATH
+    Read the config, then dump the database into the export named by its newest paper
     """
     ap = argparse.ArgumentParser()
     _ = ap.add_argument("--config_path", default="config.toml")
     args = ap.parse_args()
 
     cfg = load_config(str(args.config_path))
-    root = Path(str(cfg["export"]["EXPORT_PATH"]))
-    dump(str(cfg["database"]["PG_DEST"]), root / f"graphiv-{date.today().isoformat()}.dump")
+    release = layout.current(cfg)
+    layout.reopen(release)
+    target = release / f"{release.name}.dump"
+    dump(str(cfg["database"]["PG_DEST"]), target)
+    layout.record(release, "dump", {"file": target.name, "bytes": target.stat().st_size})
 
 
 if __name__ == "__main__":

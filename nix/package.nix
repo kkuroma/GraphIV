@@ -21,7 +21,7 @@ let
     src = lib.cleanSource ../.;
     installPhase = ''
       mkdir -p $out/share/graphiv
-      cp -r src scripts retrieval_recipes pyproject.toml uv.lock .python-version $out/share/graphiv/
+      cp -r src scripts retrieval_recipes themes pyproject.toml uv.lock .python-version $out/share/graphiv/
     '';
   };
 

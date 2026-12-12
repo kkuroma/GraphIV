@@ -38,6 +38,10 @@ PUBLIC_ADMIN_PORT = 6967 # loopback port the manager reaches the public server o
 ALLOWED_HOSTS = [] # hosts the HTTP transport answers to (empty means loopback only)
 RECIPE_PATH = "retrieval_recipes" # directory of the mode recipes
 RUNS_PATH = "data/runs" # where each report is written
+PUBLIC_RUNS_PATH = "data/public-runs" # where each public report is written, reachable by link alone
+PUBLIC_RUNS_DAYS = 3 # days a public report is kept after its save (0 means no limit)
+PUBLIC_RUNS_KEPT = 1000 # most public reports kept, the oldest deleted first (0 means no limit)
+LIBRARY_URL = "https://graphiv.kuroma.dev" # address of the research library a report links to (empty means none)
 CACHE_PATH = "data/cache" # model replies cached by prompt
 FETCH = true # fetch a paper the corpus lacks
 PDFTOTEXT = "pdftotext" # pdf text extractor
@@ -69,6 +73,7 @@ THREADS = 8 # CPU threads a job may use (0 means all)
 # Export and Publishing
 [export]
 EXPORT_PATH = "data/export" # where dumps and releases are written
+KEEP = 3 # newest exports kept on disk
 DATA_REPO = "kkuroma/GraphIV" # Hugging Face repo of the paper release
 CITATION_REPO = "kkuroma/GraphIV-citation-intent" # Hugging Face repo of the intent labeler
 SURVEY_REPO = "kkuroma/GraphIV-survey" # Hugging Face repo of the review classifier
@@ -144,7 +149,6 @@ SURVEYMATCH_LEVEL = 2 # tree level cases group by
 
 # Benchmark Release
 [benchmarks]
-CUTOFF = "2026-10-22" # last day a mined review may carry
 SURVEYMATCH_FLOOR = 100 # resolved references a SurveyMatch review needs
 FRONTIERMATCH_FLOOR = 25 # resolved references a FrontierMatch review needs
 CONSENSUSMATCH_FLOOR = 25 # resolved references a ConsensusMatch review needs

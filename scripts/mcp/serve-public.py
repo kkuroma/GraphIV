@@ -1,5 +1,5 @@
 """
-Runs the public GraphIV MCP server over streamable-http, which holds no model and writes nothing
+Runs the public MCP server over streamable-http, which holds no model and writes only passed runs
 
 Every prompt goes back to the caller, whose serve-local.py answers it with the caller's own CLI
 """

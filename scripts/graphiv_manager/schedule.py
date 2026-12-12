@@ -249,6 +249,7 @@ class Manager:
             "checked": self.check(staged=False),
             "forecast": stages.forecast(self.counts, held, found, self.rates()) if staged else [],
             "stages": recipe,
+            "finish": list(stages.FINISH),
             "tables": stages.TABLES,
             "rates": self.rates(),
             "jobs": [self.shown(j) for j in jobs[:80]],

@@ -1,7 +1,6 @@
 # miner
 
-The queries `trace_lineages` builds its poset from, and the paper reads the citation tools share.
-Nothing here reads a question, so a caller passes the vector a ranking needs.
+The queries `trace_lineages` builds its citation graph from, and the paper reads the citation tools share. Nothing here reads a question, so a caller passes the vector a ranking needs.
 
 ```
 database.py  every statement this package sends to Postgres
@@ -15,4 +14,4 @@ database.py  every statement this package sends to Postgres
 | `read_papers` | the fields a `Paper` needs for a list of ids |
 | `read_seed` | one paper and its stored vector, which a search around that paper sends |
 
-The poset itself is described in [`docs/03_tools.md`](../../docs/03_tools.md#the-poset).
+The citation graph itself is described in [`docs/mcp/tools.md`](../../docs/mcp/tools.md#the-citation-graph).

@@ -92,10 +92,13 @@ const fold = (s) => String(s || "").toLowerCase().split(/\s+/).filter(Boolean).j
 const searchFor = (words) => (run.searches || []).find((s) => fold(s.query) === fold(words));
 
 // papers are numbered in the order the report first leans on them
+let labelOrder = [];
+
 function numberPapers(o) {
   paperNo = {};
+  labelOrder = [];
   let next = 1;
-  const take = (labels) => labels.forEach((l) => { const id = paperOfLabel(l); if (id && !(id in paperNo)) paperNo[id] = next++; });
+  const take = (labels) => labels.forEach((l) => { labelOrder.push(l); const id = paperOfLabel(l); if (id && !(id in paperNo)) paperNo[id] = next++; });
   const walk = (b) => {
     if (!b || typeof b !== "object") return;
     take(citesOf(b));
@@ -114,7 +117,7 @@ function numberPapers(o) {
 
 // -- the claims ----------------------------------------------------------------------------
 
-const FIG_WORDS = { table: (b) => `Table ${b.table}`, coverage: (b) => `Coverage of ${b.table}`, lineage: (b) => `How these papers relate, poset ${b.poset}` };
+const FIG_WORDS = { table: (b) => `Table ${b.table}`, coverage: (b) => `Coverage of ${b.table}`, lineage: (b) => `How these papers relate, citation graph ${b.poset}` };
 const FIG_TAB = { table: "table", coverage: "coverage", lineage: "poset" };
 
 function openItem(b) {
@@ -210,7 +213,7 @@ function tableCard(t, tid) {
 
 // -- the poset: papers in half-year columns, each citation an arrow colored by its intent --------
 
-function posetLayout(papers, edges, room) {
+function posetLayout(papers, edges, room, narrow = 150) {
   const half = (p) => `${p.date.slice(0, 4)} ${+p.date.slice(5, 7) <= 6 ? "H1" : "H2"}`;
   const keys = [...new Set(papers.map(half))].sort();
   const cols = keys.map((k) => papers.filter((p) => half(p) === k).sort((a, b) => a.date.localeCompare(b.date)));
@@ -229,17 +232,17 @@ function posetLayout(papers, edges, room) {
     }
   }
   // columns share the card's width, wide enough for a short name, and scroll only past that
-  const COL = Math.max(150, Math.min(230, Math.floor(room / keys.length))), ROW = 30, TOP = 34;
+  const COL = Math.max(narrow, Math.min(230, Math.floor(room / keys.length))), ROW = 30, TOP = 34;
   const tall = Math.max(...cols.map((c) => c.length));
   const xy = new Map();
   cols.forEach((c, j) => c.forEach((p, i) => xy.set(p.arxiv_id, [16 + j * COL, TOP + i * ROW + ROW / 2])));
   return { keys, xy, width: 16 + keys.length * COL + 24, height: TOP + tall * ROW + 12, COL };
 }
 
-function posetCard(placed, page) {
+function posetCard(placed, page, paper = false) {
   const all = posetIds();
   const ids = Object.keys(all);
-  if (!ids.length) return '<p class="dim">This run mapped no poset.</p>';
+  if (!ids.length) return '<p class="dim">This run mapped no citation graph.</p>';
   const on = posetOn && all[posetOn] ? posetOn : placed[0]?.poset || ids[0];
   const P = all[on];
   const chosen = posetFocus || placed.find((b) => b.poset === on && b.papers?.length)?.papers;
@@ -257,14 +260,15 @@ function posetCard(placed, page) {
   const edges = typed.filter((e) => !e.implied && inView(e));
   const used = new Set(whole ? edges.flatMap((e) => [e.citer, e.cited]) : [...focus].filter((a) => byId.has(a)));
   const papers = P.papers.filter((p) => used.has(p.arxiv_id));
-  if (!papers.length) return '<p class="dim">No paper of this poset is left under these filters.</p>';
+  if (!papers.length) return '<p class="dim">No paper of this citation graph is left under these filters.</p>';
   const into = new Map();
   typed.forEach((e) => into.set(e.cited, (into.get(e.cited) || 0) + 1));
   // the timeline page has the width beside the panel, the report card its own column
   const room = page ? Math.min(innerWidth - 28, 1400) - 40 : (document.querySelector(".rp-ev")?.clientWidth || 1000) - 40;
-  const { keys, xy, width, height, COL } = posetLayout(papers, edges, room);
+  // on paper the columns narrow to fit the page, the names shortening with them
+  const { keys, xy, width, height, COL } = paper ? posetLayout(papers, edges, 760, 96) : posetLayout(papers, edges, room);
   const r = (id) => 4 + Math.sqrt(into.get(id) || 0) * 1.7;
-  const fit = Math.max(14, Math.floor((COL - 26) / 7));
+  const fit = paper ? Math.floor((COL - 30) / 6.5) : Math.max(14, Math.floor((COL - 26) / 7));
   const label = (p) => { const t = p.name || deTeX(p.title); return t.length > fit ? t.slice(0, fit - 1) + "…" : t; };
   const recent = (p) => p.date >= (P.since || "");
   const axis = keys.map((k, j) => `<text class="pz-col" x="${16 + j * COL - 4}" y="16">${k}</text><line class="pz-rule" x1="${16 + j * COL - 10}" x2="${16 + j * COL - 10}" y1="22" y2="${height}"/>`).join("");
@@ -280,9 +284,9 @@ function posetCard(placed, page) {
     return `<g class="pz-n${recent(p) ? " now" : ""}${read ? " read" : ""}${posetPicked === p.arxiv_id ? " on" : ""}" data-node="${esc(p.arxiv_id)}" transform="translate(${x},${y})"><circle r="${r(p.arxiv_id).toFixed(1)}"/><text x="${(r(p.arxiv_id) + 4).toFixed(1)}" dy="0.35em">${esc(label(p))}</text><title>${esc(deTeX(p.title))} (${p.date.slice(0, 7)}), ${into.get(p.arxiv_id) || 0} later papers take a position on it</title></g>`;
   }).join("");
   const marks = ["extends", "critiques", "compares"].map((i) => `<marker id="pz-${i}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(${INTENT_COLORS[i]})"/></marker>`).join("");
-  const pick = ids.length > 1 ? ids.map((id) => `<button type="button" class="pill sm${id === on ? " on" : ""}" data-pick="${id}">Poset ${id}</button>`).join("") : "";
+  const pick = ids.length > 1 ? ids.map((id) => `<button type="button" class="pill sm${id === on ? " on" : ""}" data-pick="${id}">Citation graph ${id}</button>`).join("") : "";
   const chips = ["extends", "critiques", "compares"].map((i) => `<button type="button" class="gchip${posetIntents.has(i) ? "" : " off"}" data-pzi="${i}"><i style="background:var(${INTENT_COLORS[i]})"></i>${i} ${typed.filter((e) => e.intent === i).length}</button>`).join("");
-  const scope = `<button type="button" class="pill sm${whole ? "" : " on"}" data-pzw="0">${focus.size} papers ${chosen ? "the report discusses" : "closest to the question"}</button><button type="button" class="pill sm${whole ? " on" : ""}" data-pzw="1">Whole poset, ${P.papers.length} papers</button>`;
+  const scope = `<button type="button" class="pill sm${whole ? "" : " on"}" data-pzw="0">${focus.size} papers ${chosen ? "the report discusses" : "closest to the question"}</button><button type="button" class="pill sm${whole ? " on" : ""}" data-pzw="1">Whole citation graph, ${P.papers.length} papers</button>`;
   const legend = `<span class="pz-legend"><span><i class="pz-k read"></i>read in full</span><span><i class="pz-k"></i>not read</span><span><i class="pz-k now"></i>last two years</span><span class="dim">older on the left · click a paper</span></span>`;
   return `<div class="pz-bar"><div class="rp-picks">${pick}${scope}</div><div class="rp-picks">${chips}</div>${legend}</div>
     <div class="rp-scroll pz-wrap"><svg class="pz" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs>${marks}</defs>${axis}${arrows}${nodes}</svg></div>`;
@@ -454,7 +458,7 @@ timelineTab = function () {
   const P = posetIds()[posetOn] || Object.values(posetIds())[0];
   const mix = ["extends", "critiques", "compares"].map((i) => `${P.edges.filter((e) => e.intent === i).length} ${i}`).join(", ");
   return `<div class="pz-page"><h2>How the papers relate</h2>
-    <p class="dim">Poset ${esc(P.id)} for “${esc(P.query || "")}”: ${P.papers.length} papers and ${P.edges.length} citations with an intent (${mix}), from a survey search, a focused search since ${esc(P.since || "")}, the papers read and the papers arguing with them.</p>
+    <p class="dim">Citation graph ${esc(P.id)} for “${esc(P.query || "")}”: ${P.papers.length} papers and ${P.edges.length} citations with an intent (${mix}), from a survey search, a focused search since ${esc(P.since || "")}, the papers read and the papers arguing with them.</p>
     <div id="pz-page-body">${posetCard([], true)}</div></div>`;
 };
 
@@ -465,9 +469,97 @@ function redrawPage() {
   wirePoset(box, redrawPage, true);
 }
 
+// -- the pdf: the report tab laid out for paper, every figure drawn and every source listed --------
+
+// a source quotes the sentences the report's statements cite, its table answers staying in the table
+const QUOTE_CHARS = 600;
+
+function statementLabels(o) {
+  const blocks = [o.tldr, ...(o.overview || []), ...(o.sections || []).flatMap((s) => s.blocks || [])];
+  return blocks.filter((b) => b && (b === o.tldr || b.type === "finding" || b.type === "open")).flatMap(citesOf);
+}
+
+function sourcesList(o) {
+  const quoted = new Map();
+  for (const l of new Set(statementLabels(o))) {
+    const id = paperOfLabel(l), q = ((run.evidence || {})[l] || {}).quote;
+    if (!id || !q) continue;
+    if (!quoted.has(id)) quoted.set(id, []);
+    quoted.get(id).push(q.length > QUOTE_CHARS ? q.slice(0, QUOTE_CHARS - 1) + "…" : q);
+  }
+  const ids = Object.keys(paperNo).sort((a, b) => paperNo[a] - paperNo[b]);
+  const one = (id) => {
+    const p = paperOf(id);
+    const who = p ? `${esc(authors(p.authors))}, ` : "";
+    const year = p ? ` (${esc(yearOf(p.date))})` : "";
+    const quotes = (quoted.get(id) || []).map((q) => `<blockquote>${esc(proseTeX(q))}</blockquote>`).join("");
+    return `<li value="${paperNo[id]}"><div class="pr-src">${who}<i>${esc(titleOf(id))}</i>${year}, arXiv ${esc(id)}</div>${quotes}</li>`;
+  };
+  return `<section class="pr-part pr-sources-part"><h2>Sources</h2><p class="dim">Each number in the report is one paper, with the sentences the report quotes from it.</p><ol class="pr-sources">${ids.map(one).join("")}</ol></section>`;
+}
+
+// the citations the drawing shows, each as a line with its citing sentence, since paper has no hover
+function relationsList(placed) {
+  const all = posetIds();
+  const P = all[placed[0]?.poset] || Object.values(all)[0];
+  if (!P) return "";
+  const focus = new Set(placed.find((b) => b.poset === P.id && b.papers?.length)?.papers || P.focus || []);
+  const byId = new Map(P.papers.map((p) => [p.arxiv_id, p]));
+  const name = (a) => { const p = byId.get(a); return p ? `${p.name || deTeX(p.title)} (${p.date.slice(0, 4)})` : a; };
+  const edges = P.edges.filter((e) => !e.implied && posetIntents.has(e.intent) && focus.has(e.citer) && focus.has(e.cited));
+  if (!edges.length) return "";
+  return `<ul class="pr-rel">${edges.map((e) => `<li><b>${esc(name(e.citer))}</b> ${esc(e.intent)} <b>${esc(name(e.cited))}</b>: ${esc(proseTeX(e.sentence || ""))}</li>`).join("")}</ul>`;
+}
+
+function printParts(o) {
+  const blocks = (o.sections || []).flatMap((s) => s.blocks || []);
+  const cov = blocks.find((b) => b.type === "coverage");
+  const tid = cov?.table || blocks.find((b) => b.type === "table")?.table || Object.keys(tableIds())[0];
+  const t = tableIds()[tid];
+  const placed = blocks.filter((b) => b.type === "lineage");
+  const parts = [];
+  if (Object.keys(posetIds()).length) parts.push(["How the papers relate", posetCard(placed, false, true) + relationsList(placed)]);
+  if (t) parts.push([`Coverage of table ${tid}`, covCard(t, cov)], [`Table ${tid}`, tableCard(t, tid)]);
+  return parts.map(([h, body]) => `<section class="pr-part"><h2>${esc(h)}</h2>${body}</section>`).join("") + sourcesList(o);
+}
+
+// printing lays the report out for paper in light mode, from the button or the browser's own print
+let printed = null;
+
+function beforePrint() {
+  const root = document.querySelector(".rp");
+  if (!root || printed) return;
+  const view = document.getElementById("view");
+  const shut = [...document.querySelectorAll(".rp-sec, .rp-more")].filter((d) => !d.open);
+  printed = { mode: document.documentElement.dataset.mode, zoom: view.style.zoom, shut };
+  shut.forEach((d) => { d.open = true; });
+  if (run.object) root.insertAdjacentHTML("beforeend", `<div class="pr-only" id="pr-extra">${printParts(run.object)}</div>`);
+  document.documentElement.dataset.mode = "light";
+  view.style.zoom = "1";
+}
+
+function afterPrint() {
+  if (!printed) return;
+  document.getElementById("pr-extra")?.remove();
+  printed.shut.forEach((d) => { d.open = false; });
+  document.documentElement.dataset.mode = printed.mode;
+  document.getElementById("view").style.zoom = printed.zoom;
+  printed = null;
+}
+
+window.addEventListener("beforeprint", beforePrint);
+window.addEventListener("afterprint", afterPrint);
+
+function printReport() {
+  if (!location.hash.includes("/report")) { location.hash = `#/run/${encodeURIComponent(run.slug)}/report`; setTimeout(printReport, 300); return; }
+  window.print();
+}
+
 const legacyShow = showRun;
 showRun = function (tab) {
   legacyShow(tab);
+  const pdf = document.querySelector("[data-print]");
+  if (pdf) pdf.onclick = printReport;
   if (tab === "report") {
     wireReport();
     const first = (run.object && citesOf(run.object.tldr || {})[0]) || null;
@@ -620,7 +712,7 @@ checkTab = function () {
     <h3>What the check holds a report to</h3><ul class="rp-rules">${rules.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
     <p class="dim">The check matches strings only: it never asks a model whether a claim is true, it asks whether the paper says it.</p>
     ${saves.length ? `<h3>Every save</h3>${saves.map(attempt).join("")}` : ""}
-    <p class="dim">Download: <a href="files/${encodeURIComponent(run.slug)}/report.md">report.md</a> &middot; <a href="files/${encodeURIComponent(run.slug)}/run.json">run.json</a> &middot; <a href="files/${encodeURIComponent(run.slug)}/calls.jsonl">calls.jsonl</a></p></div>`;
+    <p class="dim">Download: <a href="files/${encodeURIComponent(run.slug)}/export.md" download>the report with its sources</a> &middot; <a href="files/${encodeURIComponent(run.slug)}/report.md">report.md</a> &middot; <a href="files/${encodeURIComponent(run.slug)}/run.json">run.json</a> &middot; <a href="files/${encodeURIComponent(run.slug)}/calls.jsonl">calls.jsonl</a></p></div>`;
 };
 
 const shownRun = showRun;

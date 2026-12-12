@@ -3,10 +3,23 @@ const PALETTES = ["haruhana", "natsumikan", "akiba", "fuyuyuki"];
 const SEEDS = { haruhana: "#F07898", natsumikan: "#E08030", akiba: "#C84040", fuyuyuki: "#78B4E8" };
 const INTENTS = ["background", "uses", "compares", "critiques", "extends", "motivates", "unlabeled"];
 const PAPER_STAGES = ["added", "pdf", "html", "embedded", "scored"];
-const TABS = ["dashboard", "preprocess", "download", "history", "config", "runs"];
-// the stage tables each stage tab holds, the export alone under the download manager
-const TAB_TABLES = { preprocess: ["papers", "tree", "citations"], download: ["export"] };
-const tabOf = (table) => (TAB_TABLES.download.includes(table) ? "download" : "preprocess");
+const TABS = ["dashboard", "update", "download", "history", "config", "runs"];
+// the three groups the top bar holds, each with the panels under it
+const GROUPS = {
+  overview: [["dashboard", "Overview"]],
+  database: [["update", "Update"], ["download", "Export"], ["history", "History"]],
+  mcp: [["config", "Settings"], ["runs", "Run Manager"]],
+};
+const groupOf = (tab) => Object.keys(GROUPS).find((g) => GROUPS[g].some(([t]) => t === tab)) || "overview";
+// the weekly update and the export
+const TAB_STAGES = {
+  update: (s) => s.delta || s.kind === "fetch",
+  download: (s) => s.table === "export",
+};
+const tabOf = (st) => Object.keys(TAB_STAGES).find((t) => TAB_STAGES[t](st)) || "update";
+// what each stage tab and each group showed last, so going back returns there
+const picked = {};
+const lastTab = {};
 const DASH = [["overview", "Overview"], ["papers", "Papers"], ["tree", "Topic tree"], ["citations", "Citations"], ["storage", "Storage"]];
 const POLL = 3000;
 
@@ -291,7 +304,7 @@ function wireRail() {
   on("fetch", () => act("/api/fetch", {}));
   on("recheck", () => act("/api/check", {}));
   on("runall", () => confirm("Put the staged snapshot in place and run every stage in order?") && act("/api/run", { all: true }, openRunning));
-  on("dryall", () => { where = { ...where, tab: "preprocess" }; dry({ all: true }, where.stage); });
+  on("dryall", () => dry({ all: true }, "finish"));
   on("commit", () => confirm("Replace arxiv.json with the staged file now?") && act("/api/snapshot/commit", {}));
   on("droppart", () => confirm("Delete the partial download?") && act("/api/snapshot/discard", {}));
   on("discard", () => confirm("Delete the staged arxiv-new.json and any partial download?") && act("/api/snapshot/discard", {}));
@@ -302,22 +315,21 @@ function wireRail() {
 // -- routing ---------------------------------------------------------------------------------
 
 function go(next) {
+  if (next.tab && next.tab !== where.tab && next.stage === undefined && TAB_STAGES[next.tab]) next.stage = picked[next.tab] || "";
   where = { ...where, ...next };
+  lastTab[groupOf(where.tab)] = where.tab;
   const path = where.tab === "dashboard" ? `#/dashboard/${where.sub}`
-    : where.tab === "preprocess" ? `#/preprocess/${where.table}/${where.stage}`
-    : where.tab === "download" ? `#/download/${where.stage}`
+    : TAB_STAGES[where.tab] ? `#/${where.tab}/${where.stage || ""}`
     : where.tab === "runs" ? `#/runs/${where.kind}`
-    : where.tab === "config" ? "#/config"
-    : "#/history";
+    : `#/${where.tab}`;
   if (location.hash !== path) history.replaceState(null, "", path);
   draw(true);
 }
 
 function readHash() {
-  const [, tab, a, b] = location.hash.split("/");
+  const [, tab, a] = location.hash.split("/");
   if (tab === "dashboard") where = { ...where, tab, sub: a || "overview" };
-  else if (tab === "preprocess") where = { ...where, tab, table: a || "papers", stage: b || `${a || "papers"}.0` };
-  else if (tab === "download") where = { ...where, tab, table: "export", stage: a || "export.0" };
+  else if (TAB_STAGES[tab]) where = { ...where, tab, stage: a || "" };
   else if (tab === "runs") where = { ...where, tab, kind: a === "public" ? "public" : "private" };
   else if (tab === "history" || tab === "config") where = { ...where, tab };
 }
@@ -326,20 +338,37 @@ function openJob(id) {
   const job = (S.jobs || []).find((j) => j.id === id);
   const step = job && (job.steps[job.current] || job.steps[job.steps.length - 1]);
   const st = step && (S.stages || []).find((s) => s.key === step.stage);
-  if (st) go({ tab: tabOf(st.table), table: st.table, stage: st.key });
+  if (st) go({ tab: tabOf(st), stage: st.key });
   else go({ tab: "history" });
 }
 
 function openRunning(job) {
   const st = job && job.steps && (S.stages || []).find((s) => s.key === (job.steps.find((x) => x.stage) || {}).stage);
-  if (st) go({ tab: tabOf(st.table), table: st.table, stage: st.key });
+  if (st) go({ tab: tabOf(st), stage: st.key });
+}
+
+// the group tabs, and under them the group's own tabs with the active job count on History
+function nav() {
+  const group = groupOf(where.tab);
+  const active = (S && S.jobs || []).filter((j) => ["queued", "waiting", "scheduled", "running", "stopping"].includes(j.status)).length;
+  const count = active ? `<span class="count">${active} active</span>` : "";
+  for (const b of $("tabs").querySelectorAll("button")) {
+    b.classList.toggle("active", b.dataset.g === group);
+    if (b.dataset.g === "database") b.innerHTML = `Database${count}`;
+  }
+  const subs = GROUPS[group];
+  const host = $("subtabs");
+  host.hidden = subs.length < 2;
+  host.innerHTML = subs.length < 2 ? "" : `<div class="seg">${subs.map(([t, label]) =>
+    `<button data-t="${t}" class="d-${t}${t === where.tab ? " on" : ""}"><i></i>${label}${t === "history" ? count : ""}</button>`).join("")}</div>`;
+  for (const b of host.querySelectorAll("[data-t]")) b.onclick = () => go({ tab: b.dataset.t });
 }
 
 function draw(full) {
-  for (const b of $("tabs").querySelectorAll("button")) b.classList.toggle("active", b.dataset.t === where.tab);
+  nav();
   for (const t of TABS) $(`p-${t}`).classList.toggle("active", t === where.tab);
   if (where.tab === "dashboard") dashboard(full);
-  if (where.tab === "preprocess" || where.tab === "download") stageTab(where.tab, full);
+  if (TAB_STAGES[where.tab]) stageTab(where.tab, full);
   if (where.tab === "history") historyTab();
   if (where.tab === "runs") runsTab(full);
   if (where.tab === "config" && full) configTab();
@@ -933,7 +962,7 @@ function storageDash() {
     </div>`;
 }
 
-// -- the stage tabs: preprocess holds the three tables, the download manager the export ----------
+// -- the stage tabs: the weekly update and the export ----------------------------------------
 
 function stageStatus(st) {
   const live = running();
@@ -947,56 +976,198 @@ function stageStatus(st) {
   return { led: bad ? "bad" : last.status === "done" ? "ok" : "idle", text: `last run ${last.status}` };
 }
 
+// the head of each stage tab: what it holds and the buttons that run all of it
+function stageHead(tab, mine) {
+  if (tab === "update") {
+    const staged = (S.snapshot || {}).staged;
+    const unchecked = staged && (S.check || {}).new == null;
+    return `<div class="tablebar"><b>Weekly update</b>
+      <span class="legend"><i class="t-papers"></i>papers<i class="t-tree"></i>topic tree<i class="t-citations"></i>citations</span>
+      <span class="tech">${staged ? "A staged snapshot is put in place first." : "Runs on the snapshot in use."}</span>
+      <button class="btn" id="tdry">Dry run all</button><button class="btn primary" id="trun"${unchecked ? ' disabled data-tip="Compare the staged snapshot with the database first"' : ""}>Run all</button></div>`;
+  }
+  const chain = mine.filter((s) => !s.alone);
+  return `<div class="tablebar"><b>Export</b><span class="tech">A job runs its stages in order and stops at the first one that fails.</span>
+    <button class="btn" id="tdry">Dry run all ${chain.length}</button><button class="btn primary" id="trun">Run all ${chain.length}</button></div>`;
+}
+
+function runAll() {
+  const ask = (S.snapshot || {}).staged ? "Put the staged snapshot in place and run every update stage in order?"
+    : "Run every update stage in order, on the snapshot in use?";
+  if (confirm(ask)) act("/api/run", { all: true }, openRunning);
+}
+
 function stageTab(tab, full) {
   const host = $(`p-${tab}`);
-  const tables = Object.fromEntries(Object.entries(S.tables || {}).filter(([k]) => TAB_TABLES[tab].includes(k)));
-  if (!tables[where.table]) where.table = TAB_TABLES[tab][0];
-  const mine = (S.stages || []).filter((s) => s.table === where.table);
-  if (!mine.some((s) => s.key === where.stage)) where.stage = (mine[0] || {}).key;
+  const mine = (S.stages || []).filter(TAB_STAGES[tab]);
+  const keys = tab === "update" ? [...mine.map((s) => s.key), "finish"] : mine.map((s) => s.key);
+  if (!keys.includes(where.stage)) where.stage = keys[0] || "";
+  picked[tab] = where.stage;
   const st = mine.find((s) => s.key === where.stage);
-  // both stage tabs draw the same ids, so the hidden one is emptied
-  const other = $(`p-${tab === "download" ? "preprocess" : "download"}`);
-  if (other.innerHTML) { other.innerHTML = ""; full = true; }
-  if (full || !$("stagebox") || $("stagebox").dataset.key !== where.stage) {
-    const delta = mine.filter((s) => !s.alone && (s.delta || s.table === "export"));
-    const every = tab === "preprocess";
-    host.innerHTML = `${every ? `<div class="subbar"><div class="seg">${Object.entries(tables).map(([k, l]) => {
-      const ss = (S.stages || []).filter((s) => s.table === k);
-      const busy = ss.some((s) => stageStatus(s).led === "run");
-      return `<button data-tb="${k}" class="${where.table === k ? "on" : ""}">${busy ? '<i class="led run"></i>' : ""}${l}</button>`;
-    }).join("")}</div><span class="spacer"></span>
-      <button class="btn" id="dryevery">Dry run every stage</button><button class="btn primary" id="runevery">Run every stage</button></div>` : ""}
-      <div class="tablebar"><b>${esc(tables[where.table] || "")}</b>
-        <button class="btn sm" id="runtable">Run all ${delta.length} in order</button><button class="btn sm" id="drytable">Dry run all ${delta.length}</button>
-        <span class="tech">A job runs its stages in order and stops at the first one that fails.</span></div>
-      <div class="pipe" id="pipe"></div><div id="stagebox" data-key="${esc(where.stage)}"></div>`;
-    for (const b of host.querySelectorAll("[data-tb]")) b.onclick = () => go({ table: b.dataset.tb, stage: `${b.dataset.tb}.0` });
-    if (every) {
-      $("runevery").onclick = () => confirm("Run every stage in order, starting with the snapshot?") && act("/api/run", { all: true }, openRunning);
-      $("dryevery").onclick = () => dry({ all: true }, where.stage);
-    }
-    $("runtable").onclick = () => confirm(`Run all ${tables[where.table].toLowerCase()} stages in order?`) && act("/api/run", { table: where.table }, openRunning);
-    $("drytable").onclick = () => dry({ table: where.table }, where.stage);
-    if (st) stagePanel(st);
+  // every stage tab draws the same ids, so the hidden ones are emptied
+  for (const other of Object.keys(TAB_STAGES)) {
+    if (other !== tab && $(`p-${other}`).innerHTML) { $(`p-${other}`).innerHTML = ""; full = true; }
   }
-  pipe(mine);
+  if (full || !$("stagebox") || $("stagebox").dataset.key !== where.stage) {
+    host.innerHTML = `${stageHead(tab, mine)}${tab === "update" ? '<div class="dag" id="dag"></div>' : '<div class="pipe" id="pipe"></div>'}
+      <div id="stagebox" data-key="${esc(where.stage)}"></div>`;
+    if ($("trun")) {
+      $("trun").onclick = tab === "update" ? runAll
+        : () => confirm("Run every export stage in order?") && act("/api/run", { table: "export" }, openRunning);
+      $("tdry").onclick = () => (tab === "update" ? dry({ all: true }, "finish") : dry({ table: "export" }, where.stage));
+    }
+    if (tab === "update") watchDag();
+    if (st) stagePanel(st);
+    else if (where.stage === "finish") finishPanel();
+  }
+  if (tab === "update") dagDraw(mine);
+  else pipe(mine);
   if (st) stageLive(st);
+  else if (where.stage === "finish") finishLive();
+}
+
+function nodeHtml(s, i, style = "") {
+  const status = stageStatus(s);
+  const live = status.led === "run" ? stepProgress(status.job, s.key) : null;
+  const w = live && live.done != null && live.total ? (100 * live.done) / live.total : null;
+  const facts = s.kind === "fetch"
+    ? ((S.remote || {}).version ? `<b>v${esc(S.remote.version)}</b> on Kaggle` : "&nbsp;")
+    : s.waiting != null ? `<b>${n(s.waiting)}</b> waiting` : "&nbsp;";
+  return `<button class="node t-${s.table} st-${status.led}${s.key === where.stage ? " on" : ""}" data-st="${s.key}" data-tip="${esc(status.text)}"${style ? ` style="${style}"` : ""}>
+    <div class="node-k"><span class="step">${String(i).padStart(2, "0")}</span>${esc(s.key)}<i class="led ${status.led}"></i></div><div class="node-t">${esc(s.label)}</div>
+    <div class="node-w">${facts}</div>
+    ${live ? `<div class="bar live${w == null ? " busy" : ""}"><i style="width:${w ?? 0}%"></i></div>` : ""}</button>`;
 }
 
 function pipe(mine) {
-  $("pipe").innerHTML = mine.map((s, i) => {
-    const status = stageStatus(s);
-    const live = status.led === "run" ? stepProgress(status.job, s.key) : null;
-    const w = live && live.done != null && live.total ? (100 * live.done) / live.total : null;
-    const facts = s.kind === "fetch"
-      ? ((S.remote || {}).version ? `<b>v${esc(S.remote.version)}</b> on Kaggle` : "&nbsp;")
-      : s.waiting != null ? `<b>${n(s.waiting)}</b> waiting` : "&nbsp;";
-    return `${i ? '<span class="arrow">&rarr;</span>' : ""}<button class="node st-${status.led}${s.key === where.stage ? " on" : ""}" data-st="${s.key}" data-tip="${esc(status.text)}">
-      <div class="node-k"><span class="step">${String(i + 1).padStart(2, "0")}</span>${esc(s.key)}<i class="led ${status.led}"></i></div><div class="node-t">${esc(s.label)}</div>
-      <div class="node-w">${facts}</div>
-      ${live ? `<div class="bar live${w == null ? " busy" : ""}"><i style="width:${w ?? 0}%"></i></div>` : ""}</button>`;
-  }).join("");
+  $("pipe").innerHTML = mine.map((s, i) => `${i ? '<span class="arrow">&rarr;</span>' : ""}${nodeHtml(s, i + 1)}`).join("");
   for (const b of $("pipe").querySelectorAll("[data-st]")) b.onclick = () => go({ stage: b.dataset.st });
+}
+
+// -- the update tab: every weekly stage placed after the ones it waits for ------------------
+
+// the lane each table takes from the top, and a stage landing on a taken cell moves down one
+const LANE = { tree: 0, citations: 1, papers: 1, finish: 1 };
+// which tables claim their lane first, so the citations hold the middle
+const CLAIM = ["citations", "tree", "papers", "finish"];
+let dagNodes = [];
+
+function dagLayout(mine) {
+  const nodes = [...mine.map((s) => ({ key: s.key, table: s.table, needs: s.needs || [] })),
+    { key: "finish", table: "finish", needs: S.finish || [] }];
+  const by = Object.fromEntries(nodes.map((x) => [x.key, x]));
+  const depth = {};
+  const deep = (k) => depth[k] ?? (depth[k] = 1 + Math.max(-1, ...by[k].needs.filter((d) => by[d]).map(deep)));
+  const taken = new Set();
+  for (const x of [...nodes].sort((a, b) => CLAIM.indexOf(a.table) - CLAIM.indexOf(b.table))) {
+    x.col = deep(x.key);
+    x.lane = LANE[x.table] ?? 1;
+    while (taken.has(`${x.col}.${x.lane}`)) x.lane += 1;
+    taken.add(`${x.col}.${x.lane}`);
+  }
+  return nodes;
+}
+
+// when each stage's newest run finished, null when that run did not finish cleanly
+function ended(key) {
+  const st = (S.stages || []).find((s) => s.key === key);
+  const job = st && st.last && (S.jobs || []).find((j) => j.id === st.last.job);
+  const step = job && job.steps[st.last.step];
+  return step && step.status === "done" ? step.ended : null;
+}
+
+// finished once what it waits for has finished since the newest papers were added
+function finishState() {
+  const needs = (S.finish || []).map((k) => (S.stages || []).find((s) => s.key === k)).filter(Boolean);
+  const leds = needs.map((s) => stageStatus(s).led);
+  const since = ended("papers.0");
+  const fresh = needs.filter((s) => ended(s.key) != null && (since == null || ended(s.key) >= since));
+  const led = leds.includes("run") ? "run" : leds.includes("bad") ? "bad" : leds.includes("warn") ? "warn"
+    : fresh.length === needs.length && needs.length ? "ok" : "idle";
+  const text = { run: "running", bad: "a stage it waits for failed", warn: "queued", ok: "finished", idle: "waiting" }[led];
+  return { led, text, needs, fresh };
+}
+
+function dagDraw(mine) {
+  const box = $("dag");
+  if (!box) return;
+  dagNodes = dagLayout(mine);
+  const seq = Object.fromEntries(mine.map((s, i) => [s.key, i + 1]));
+  const fin = finishState();
+  box.style.setProperty("--cols", Math.max(...dagNodes.map((x) => x.col)) + 1);
+  box.innerHTML = `<svg class="dag-edges" id="dagedges"></svg>${dagNodes.map((x) => {
+    const at = `grid-column:${x.col + 1};grid-row:${x.lane + 1}`;
+    if (x.key !== "finish") return nodeHtml(mine.find((s) => s.key === x.key), seq[x.key], at);
+    return `<button class="node t-finish st-${fin.led}${where.stage === "finish" ? " on" : ""}" data-st="finish" data-tip="${esc(fin.text)}" style="${at}">
+      <div class="node-k"><span class="step">&#10003;</span>finish<i class="led ${fin.led}"></i></div><div class="node-t">Update finished</div>
+      <div class="node-w"><b>${fin.fresh.length}</b> of ${fin.needs.length} done</div></button>`;
+  }).join("")}`;
+  for (const b of box.querySelectorAll("[data-st]")) b.onclick = () => go({ stage: b.dataset.st });
+  dagEdges();
+}
+
+// the edges are drawn from where the grid put each node, so they follow any width
+function dagEdges() {
+  const box = $("dag");
+  const svg = $("dagedges");
+  if (!box || !svg) return;
+  const W = box.scrollWidth;
+  const H = box.scrollHeight;
+  svg.setAttribute("width", W);
+  svg.setAttribute("height", H);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const node = (k) => box.querySelector(`[data-st="${CSS.escape(k)}"]`);
+  const led = (k) => (k === "finish" ? finishState().led : stageStatus((S.stages || []).find((s) => s.key === k) || {}).led);
+  const paths = [];
+  for (const x of dagNodes) {
+    for (const d of x.needs) {
+      const a = node(d);
+      const b = node(x.key);
+      if (!a || !b) continue;
+      const x1 = a.offsetLeft + a.offsetWidth;
+      const y1 = a.offsetTop + a.offsetHeight / 2;
+      const x2 = b.offsetLeft - 3;
+      const y2 = b.offsetTop + b.offsetHeight / 2;
+      const dx = Math.max(10, (x2 - x1) / 2);
+      const kind = led(x.key) === "run" ? "run" : led(d) === "ok" ? "ok" : "idle";
+      paths.push(`<path class="e-${kind}" d="M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}" marker-end="url(#ah-${kind})"/>`);
+    }
+  }
+  svg.innerHTML = `<defs>${["idle", "ok", "run"].map((k) => `<marker id="ah-${k}" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+    <path class="m-${k}" d="M0 0 L8 4 L0 8 z"/></marker>`).join("")}</defs>${paths.join("")}`;
+}
+
+function watchDag() {
+  if (watchDag.seen) watchDag.seen.disconnect();
+  watchDag.seen = new ResizeObserver(() => dagEdges());
+  watchDag.seen.observe($("dag"));
+}
+
+function finishPanel() {
+  $("stagebox").innerHTML = `<div class="stage">
+    <div class="stage-h"><i class="led" id="sled"></i><h2>Update finished</h2><span class="state" id="sstate"></span>
+      <div class="btns"><button class="btn" id="fdry">Dry run all</button><button class="btn primary" id="frun">Run all</button></div></div>
+    <div class="facts" id="sfacts"></div>
+    <div class="console-h"><i class="led idle"></i><span>Dry run</span><span class="tech">printed, nothing was started</span></div>
+    <pre class="console" id="console"></pre></div>`;
+  $("fdry").onclick = () => dry({ all: true }, "finish");
+  $("frun").onclick = runAll;
+}
+
+function finishLive() {
+  const fin = finishState();
+  $("sled").className = `led ${fin.led}`;
+  $("sstate").textContent = fin.text;
+  const since = ended("papers.0");
+  const facts = fin.needs.map((s) => {
+    const at = ended(s.key);
+    const status = stageStatus(s);
+    return [s.key, status.led === "run" ? "running" : at ? "done" : (s.last || {}).status || "never run", at ? `${when(at)}${since && at < since ? ", before the newest papers" : ""}` : s.label];
+  });
+  facts.push(["Newest papers added", since ? when(since) : "–", "the last papers.0 run"]);
+  facts.push(["Newest paper", (S.queues || {}).newest || "–", "in the database"]);
+  $("sfacts").innerHTML = facts.map(([k, v, s]) => `<div class="fact"><div class="fact-k">${esc(k)}</div><div class="fact-v">${esc(v)}</div><div class="fact-s">${esc(s)}</div></div>`).join("");
+  $("console").innerHTML = dryText.finish ? paint(dryText.finish) : `<span class="l-dim">Dry run all prints every step the update would take, and starts nothing.</span>`;
 }
 
 function scriptFlags(st) {
@@ -1028,8 +1199,7 @@ function stagePanel(st) {
       if (el.type === "checkbox" && el.checked) args.push(el.dataset.flag);
       if (el.type === "text" && el.value.trim()) args.push(el.dataset.flag, el.value.trim());
     }
-    const ask = st.key === "citations.relabel" ? "Relabel every resolved citation? This resets them all and takes about 11 hours."
-      : st.alone ? "Publish the newest release to Hugging Face? Every changed file is uploaded and each repo is tagged."
+    const ask = st.alone ? "Publish the newest release to Hugging Face? Every changed file is uploaded and each repo is tagged."
       : `Run ${st.label.toLowerCase()} now?`;
     if (confirm(ask)) { delete dryText[st.key]; act("/api/run", { stage: st.key, args }); }
   };
@@ -1137,9 +1307,11 @@ async function dry(body, key) {
     if (body.all || body.table === "papers" || body.stage === "papers.0") {
       dryText[key] += "\nThe snapshot stage's own --dry-run also scans the file against the database. Run it from the rail, or with Compare below.\n";
     }
-    const table = key.split(".")[0];
-    if (where.tab !== tabOf(table) || where.stage !== key) go({ tab: tabOf(table), table, stage: key });
-    else stageLive((S.stages || []).find((s) => s.key === key));
+    const st = (S.stages || []).find((s) => s.key === key);
+    const tab = st ? tabOf(st) : "update";
+    if (where.tab !== tab || where.stage !== key) go({ tab, stage: key });
+    else if (st) stageLive(st);
+    else finishLive();
   } catch (e) {
     alert(e.message);
   }
@@ -1193,7 +1365,7 @@ function runRow(r, kind, active) {
   const view = `<a class="btn sm" href="library/${kind}/#/run/${encodeURIComponent(r.id)}" target="_blank" rel="noopener">View</a>`;
   const btns = [view];
   if (active) btns.push(`<button class="btn sm" data-run="end" data-id="${esc(r.id)}">End</button>`);
-  if (kind === "private") btns.push(`<button class="btn sm" data-run="${r.hidden ? "unhide" : "hide"}" data-id="${esc(r.id)}">${r.hidden ? "Unhide" : "Hide"}</button>`);
+  if (kind === "private" || r.done) btns.push(`<button class="btn sm" data-run="${r.hidden ? "unhide" : "hide"}" data-id="${esc(r.id)}">${r.hidden ? "Unhide" : "Hide"}</button>`);
   btns.push(`<button class="btn sm danger" data-run="delete" data-id="${esc(r.id)}">Delete</button>`);
   const when2 = active ? `<td class="tech">${when(r.started)}</td><td class="tech">${ago(r.last)}</td>`
     : `<td class="tech">${when(r.started)}</td><td class="tech">${when(r.done && r.saved ? r.saved : r.last)}</td>`;
@@ -1221,7 +1393,7 @@ function drawRuns() {
   const finished = shown.filter((r) => r.done || r.ended);
   const tog = $("hiddentoggle");
   if (tog) {
-    tog.style.display = kind === "private" && hidden ? "" : "none";
+    tog.style.display = hidden ? "" : "none";
     tog.textContent = showHidden ? `Hide the ${hidden} hidden` : `Show ${hidden} hidden`;
   }
   box.innerHTML = `${got.error ? `<div class="warnbox">${esc(got.error)}</div>` : ""}
@@ -1229,13 +1401,13 @@ function drawRuns() {
     <h3 class="runs-h">Completed <span class="count">${finished.length}</span></h3>${runTable(finished, kind, false)}
     <div class="tech runs-note">${kind === "private"
       ? "Read from the runs directory. Hiding renames a run to its id with .hidden, which the research library never lists. Ending, and hiding or deleting an active run, goes through the private server."
-      : "Held in the public server's memory alone, so nothing here survives its restart."}</div>`;
+      : "A saved run is read from the public runs directory and opens by its link alone, at /public/ and its id; hiding it takes the link down. A run not saved yet is held in the public server's memory alone, so it does not survive a restart."}</div>`;
   for (const b of box.querySelectorAll("[data-run]")) {
     b.onclick = async () => {
       const what = b.dataset.run;
       const row = all.find((r) => r.id === b.dataset.id) || {};
       const name = row.title || row.question || row.id;
-      if (what === "delete" && !confirm(`Delete "${name}"? ${kind === "private" ? "Its files are removed for good." : "The public server forgets it."}`)) return;
+      if (what === "delete" && !confirm(`Delete "${name}"? ${kind === "private" || row.done ? "Its files are removed for good." : "The public server forgets it."}`)) return;
       if (what === "end" && !confirm(`End "${name}"? Its next call is refused.`)) return;
       b.disabled = true;
       try {
@@ -1588,15 +1760,13 @@ async function poll() {
   }
   leds();
   rail();
-  const count = (S.jobs || []).filter((j) => ["queued", "waiting", "scheduled", "running", "stopping"].includes(j.status)).length;
-  $("tabs").querySelector('[data-t="history"]').innerHTML = `History${count ? `<span class="count">${count} active</span>` : ""}`;
   draw(false);
 }
 
 function start() {
   theme();
   readHash();
-  for (const b of $("tabs").querySelectorAll("button")) b.onclick = () => go({ tab: b.dataset.t });
+  for (const b of $("tabs").querySelectorAll("button")) b.onclick = () => go({ tab: lastTab[b.dataset.g] || GROUPS[b.dataset.g][0][0] });
   $("recount").onclick = () => act("/api/refresh", {});
   window.onhashchange = () => { readHash(); draw(true); };
   poll().then(() => draw(true));

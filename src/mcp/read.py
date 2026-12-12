@@ -8,7 +8,9 @@ An answer its sentence does not support is dropped, so every marker leads to the
 from __future__ import annotations
 
 import json
+import logging
 import re
+import subprocess
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -24,6 +26,8 @@ from src.mcp.papers import Record, read_records
 from src.mcp.runs import Evidence, Run
 from src.report.check import NUMBER
 from src.report.chunks import Chunk, Sentence, around, chunk_html, chunk_pdf, rank, sentences
+
+LOG = logging.getLogger(__name__)
 
 READERS = 4
 HITS = 8
@@ -115,7 +119,10 @@ def open_paper(ctx: Context, arxiv_id: str) -> Paper | None:
     if len(chunks) < 3:
         pdf = pdf_file(ctx.pdfs, arxiv_id, ctx.fetch)
         if pdf is not None:
-            chunks, source = chunk_pdf(pdf, ctx.pdftotext), "pdf"
+            try:
+                chunks, source = chunk_pdf(pdf, ctx.pdftotext), "pdf"
+            except (OSError, subprocess.SubprocessError) as error:
+                LOG.warning("%s: the pdf could not be read: %s", arxiv_id, error)
     if not chunks:
         chunks, source = [Chunk("p1", "Abstract", record.abstract)], "abstract only"
     paper = Paper(record, chunks, ctx.embed_documents([c.text for c in chunks]), source)
@@ -461,6 +468,13 @@ def read_paper(
         return f"The schema is not usable: {error}."
 
     def one(arxiv_id: str) -> str:
+        try:
+            return read_one(arxiv_id)
+        except Exception as error:  # noqa: BLE001
+            LOG.warning("%s could not be read: %s", arxiv_id, error)
+            return f"{arxiv_id} could not be read this time ({error}); the other papers were."
+
+    def read_one(arxiv_id: str) -> str:
         paper = open_paper(ctx, arxiv_id)
         if paper is None:
             return f"{arxiv_id} is not in the corpus."

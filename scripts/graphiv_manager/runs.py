@@ -1,8 +1,8 @@
 """
-The Run Manager's reads and actions: private runs off the runs directory, public runs off the server
+The Run Manager's reads and actions over each server's runs directory and its loopback listener
 
-Ending a run goes through its server's loopback listener, since a run lives in that server's memory
-An active private run is ended before it is hidden or deleted, or its next call writes it back
+Ending a run goes through its server's listener, since an active run lives in that server's memory
+A public run is on disk once its report passed, and in the public server's memory alone before
 """
 
 from __future__ import annotations
@@ -128,14 +128,16 @@ def listed(kind: str, root: Path, port: int) -> dict[str, Any]:
     Returns:
         The rows, and the error when the server's runs could not be read.
     """
-    if kind == "private":
-        found = [row(f) for f in root.iterdir()] if root.is_dir() else []
-        rows = [r for r in found if r is not None]
-        return {"runs": sorted(rows, key=lambda r: r["started"], reverse=True), "error": ""}
-    try:
-        return {"runs": admin(port, "/runs"), "error": ""}
-    except (OSError, ValueError) as err:
-        return {"runs": [], "error": f"the public server's listener did not answer: {err}"}
+    found = [row(f) for f in root.iterdir()] if root.is_dir() else []
+    rows = [r for r in found if r is not None]
+    error = ""
+    if kind == "public":
+        on_disk = {r["id"] for r in rows}
+        try:
+            rows += [r for r in admin(port, "/runs") if r["id"] not in on_disk]
+        except (OSError, ValueError) as err:
+            error = f"the public server's listener did not answer: {err}"
+    return {"runs": sorted(rows, key=lambda r: r["started"], reverse=True), "error": error}
 
 
 def folder_of(root: Path, run: str) -> Path | None:
@@ -160,7 +162,7 @@ def act(kind: str, action: str, run: str, root: Path, port: int) -> str:
 
     Args:
         kind: private or public.
-        action: end, hide, unhide or delete; a public run can only be ended or deleted.
+        action: end, hide, unhide or delete; an unsaved public run can only be ended or deleted.
         run: The run's id.
         root: The runs directory.
         port: That server's listener port.
@@ -168,15 +170,15 @@ def act(kind: str, action: str, run: str, root: Path, port: int) -> str:
     Returns:
         Empty on success, else what went wrong.
     """
-    if kind == "public":
+    folder = folder_of(root, run)
+    if folder is None and kind == "public":
         if action not in ("end", "delete"):
-            return f"a public run cannot be {action}d"
+            return f"a public run not saved yet cannot be {action}d"
         try:
             _ = admin(port, f"/runs/{run}/{'end' if action == 'end' else 'forget'}", post=True)
         except (OSError, ValueError) as err:
             return f"the public server's listener did not answer: {err}"
         return ""
-    folder = folder_of(root, run)
     if folder is None:
         return "no such run"
     found = row(folder)
@@ -185,7 +187,12 @@ def act(kind: str, action: str, run: str, root: Path, port: int) -> str:
         try:
             _ = admin(port, f"/runs/{run}/end", post=True)
         except (OSError, ValueError) as err:
-            return f"the private server's listener did not answer, so the run was left: {err}"
+            return f"the {kind} server's listener did not answer, so the run was left: {err}"
+    elif kind == "public" and action in ("hide", "delete"):
+        try:
+            _ = admin(port, f"/runs/{run}/end", post=True)
+        except (OSError, ValueError):
+            pass
     if action == "hide" and not folder.name.endswith(HIDDEN):
         _ = folder.rename(root / (run + HIDDEN))
     elif action == "unhide" and folder.name.endswith(HIDDEN):
@@ -212,12 +219,12 @@ def page(kind: str, run: str, root: Path, port: int) -> dict[str, Any] | None:
     Returns:
         The run, or None when it cannot be found.
     """
-    if kind == "public":
+    folder = folder_of(root, run)
+    if folder is None and kind == "public":
         try:
             return admin(port, f"/runs/{run}")
         except (OSError, ValueError):
             return None
-    folder = folder_of(root, run)
     if folder is None:
         return None
     if (folder / "run.json").is_file():
@@ -237,15 +244,18 @@ def shelf(kind: str, root: Path, port: int) -> list[dict[str, Any]]:
         port: That server's listener port.
 
     Returns:
-        The saved private runs as the library lists them, or every public run in the same shape.
+        The saved runs as the library lists them, and for the public server every run it still
+        holds in memory in the same shape.
     """
+    saved = read_runs(root)
     if kind == "private":
-        return read_runs(root)
+        return saved
     try:
         held: list[dict[str, Any]] = admin(port, "/runs")
     except (OSError, ValueError):
-        return []
-    return [
+        return saved
+    on_disk = {r["slug"] for r in saved}
+    return saved + [
         {
             "slug": r["id"],
             "title": r["title"],
@@ -260,4 +270,5 @@ def shelf(kind: str, root: Path, port: int) -> list[dict[str, Any]]:
             "lineages": 0,
         }
         for r in held
+        if r["id"] not in on_disk
     ]

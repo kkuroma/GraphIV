@@ -1,20 +1,20 @@
 """
-Export SurveyMatch, FrontierMatch and ConsensusMatch as Parquet, mined up to [benchmarks] CUTOFF
+Export SurveyMatch, FrontierMatch and ConsensusMatch as Parquet, mined up to the newest paper
 
-A version is its cutoff, since a new paper never adds references to a review already published
+A later cutoff only adds cases, as a new paper never adds references to a review already out
 Each case's question is written once here and frozen, so every later run asks the same thing
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 import statistics
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+import layout
 import psycopg
 from benchmark_files import (
     FOLDERS,
@@ -41,16 +41,16 @@ SELECT arxiv_id, date, survey_probability, title FROM papers WHERE arxiv_id = AN
 NAMES = """
 SELECT level_0, level_1, level_2, name FROM topic_names
 """
-CARD = Path(__file__).resolve().parent / "cards" / "benchmarks" / "README.md"
 
 
-def mine(cfg: dict[str, Any], metric: str) -> list[Sample]:
+def mine(cfg: dict[str, Any], metric: str, cutoff: str) -> list[Sample]:
     """
     Every case of one benchmark that exists at the cutoff, uncapped
 
     Args:
         cfg: The config.
         metric: SurveyMatch, FrontierMatch or ConsensusMatch.
+        cutoff: The newest date a mined review may carry.
 
     Returns:
         The samples.
@@ -62,7 +62,7 @@ def mine(cfg: dict[str, Any], metric: str) -> list[Sample]:
         max_samples=10**9,
         survey_threshold=float(b["SURVEY_THRESHOLD"]),
         min_references=int(b[f"{metric.upper()}_FLOOR"]),
-        max_date=date.fromisoformat(str(b["CUTOFF"])),
+        max_date=date.fromisoformat(cutoff),
     )
     floors: dict[str, dict[str, float]] = {
         "SurveyMatch": {},
@@ -137,51 +137,32 @@ def build_rows(
     return rows
 
 
-def render_card(cutoff: str, counts: dict[str, dict[str, int]], medians: dict[str, int]) -> str:
-    """
-    The benchmark card with this version's name and its counts per split filled in
-
-    Args:
-        cutoff: The version.
-        counts: Cases per split of each benchmark.
-        medians: The median answer size of each benchmark.
-
-    Returns:
-        The card's markdown.
-    """
-    table = [
-        "| benchmark | cases | train | val | test | answer, median | scored at |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-    ]
-    for metric, c in counts.items():
-        cells = [sum(c.values()), *(c[s] for s in SPLITS), medians[metric], HEADLINE_K[metric]]
-        table.append(f"| {metric} | " + " | ".join(f"{n:,}" for n in cells) + " |")
-    card = CARD.read_text(encoding="utf-8")
-    return card.replace("{{cutoff}}", cutoff).replace("{{counts}}", "\n".join(table))
-
-
 def main() -> None:
     """
-    Mine, write the questions, split and save every benchmark under one versioned directory
+    Mine, write the questions, split and save every benchmark into the export's hf/benchmarks/
     """
     ap = argparse.ArgumentParser()
     _ = ap.add_argument("--config_path", default="config.toml")
     _ = ap.add_argument("--dry-run", action="store_true", help="count the cases, write nothing")
     args = ap.parse_args()
     cfg = load_config(str(args.config_path))
-    cutoff = str(cfg["benchmarks"]["CUTOFF"])
-    out = Path(str(cfg["export"]["EXPORT_PATH"])) / f"graphiv-benchmarks-{cutoff}"
-    part = out.with_name(out.name + ".part")
+    release = layout.current(cfg)
+    cutoff = layout.day(release)
+    out = layout.repo(release, "benchmarks")
+    part = layout.repo(release, "benchmarks.part")
     writer = GemmaWriter(
         str(cfg["endpoints"]["PREPROCESS_LLM_ENDPOINT"]),
         str(cfg["endpoints"]["PREPROCESS_LLM_NAME"]),
         Path(str(cfg["export"]["QUERY_CACHE"])),
         str(cfg["endpoints"]["PREPROCESS_LLM_API_KEY"]),
     )
+    if not args.dry_run:
+        layout.reopen(release)
+        shutil.rmtree(part, ignore_errors=True)
     counts: dict[str, dict[str, int]] = {}
     medians: dict[str, int] = {}
     for metric in ("SurveyMatch", "FrontierMatch", "ConsensusMatch"):
-        samples = mine(cfg, metric)
+        samples = mine(cfg, metric, cutoff)
         print(f"[benchmarks] {metric}: {len(samples)} cases at the cutoff {cutoff}", flush=True)
         if args.dry_run:
             splits = assign_splits(samples, RATIOS[metric])
@@ -201,21 +182,17 @@ def main() -> None:
         print(f"[benchmarks] {metric}: {counts[metric]}", flush=True)
     if args.dry_run:
         return
-    manifest = {
+    layout.replace(part, out)
+    facts = {
         "cutoff": cutoff,
         "split_seed": SPLIT_SEED,
         "ratios": RATIOS,
         "counts": counts,
         "median_answer": medians,
+        "headline_k": HEADLINE_K,
         "settings": cfg["benchmarks"],
     }
-    _ = (part / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, default=str), encoding="utf-8"
-    )
-    _ = (part / "README.md").write_text(render_card(cutoff, counts, medians), encoding="utf-8")
-    if out.exists():
-        shutil.rmtree(out)
-    part.rename(out)
+    layout.record(release, "benchmarks", facts)
     print(f"[benchmarks] wrote {out}", flush=True)
 
 

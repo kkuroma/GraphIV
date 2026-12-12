@@ -7,9 +7,9 @@ run.py                runs the whole suite, or one subdirectory
 core/                 how config paths resolve, and where a paper's full text is looked for
 retrieve/conftest.py  an eight paper citation graph written in the format stage2 exports
 retrieve/             the graph reader, the score, the expanders, the BM25 term, the recipe, the pipeline and author lookup
-mcp/                  the poset's edges, its reduction and its longest chain
+mcp/                  the server's sessions and minimums, reads, recall, the citation graph, runs, categories, the dashboard routes and the local proxy
 report/               the report check, the rendered report and the paragraph chunking
-export/               what the publish stage uploads
+export/               the export layout, the card rendering and what the publish stage uploads
 graphiv_manager/      the manager's runner against fake stages, its disk gate, its schedule, its publish button and its fetch against a local server
 ```
 

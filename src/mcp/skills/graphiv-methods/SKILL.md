@@ -5,6 +5,8 @@ description: Compare the methods or benchmarks of a field side by side in a tabl
 
 # Comparing methods
 
+`start_session` takes kind methods for these questions.
+
 1. Search, then pick 6 to 12 papers that each introduce a method, a tool or a benchmark.
 2. Design the table once, before reading, from the titles and abstracts, as fields each paper is asked:
    - 1 or 2 fields of type "choice", each an axis the papers genuinely differ on, with 2 to 6 short options.
@@ -28,4 +30,5 @@ description: Compare the methods or benchmarks of a field side by side in a tabl
    An answer the paper does not state comes back as not stated, which is a gap in what was read rather than a no.
 
 4. In the report, place {"type": "table", "table": "T1"} and {"type": "coverage", "table": "T1", "rows": "approach", "columns": ["user_study", "cross_model"]}, and say in findings what they show, citing the answers' markers.
-5. Zero cells of the coverage block are candidates for open areas; the skill graphiv-open-areas checks them before you call them open.
+5. Rows and columns name fields of the table: rows a choice field, columns bool fields or one choice field.
+6. Zero cells of the coverage block are candidates for open areas; the skill graphiv-open-areas checks them before you call them open.

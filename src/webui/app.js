@@ -1035,11 +1035,13 @@ function showRun(tab) {
   const c = run.check || {};
   const quotes = Object.keys(run.evidence || {}).length;
   document.getElementById("view").innerHTML = `
-    <header class="runhead"><a class="back" href="#/">&larr; Library</a>
+    <header class="runhead">${PUBLIC_RUN ? "" : '<a class="back" href="#/">&larr; Library</a>'}
       <h1>${esc(asked(run.question))}</h1>
       <div class="meta">${run.saved ? `<span class="chip ${c.passed ? "ok" : "warn"}">${c.passed ? "checked" : unverified(faultGroups().length)}</span>` : '<span class="chip">not saved yet</span>'}
         <span class="chip">${duration(run.seconds)}</span><span class="chip">${Object.keys(run.papers || {}).length} papers read</span>
-        <span class="chip">${quotes} quotes</span><span class="byline">${esc(when(run.saved))}</span></div>
+        <span class="chip">${quotes} quotes</span><span class="byline">${esc(when(run.saved))}</span>
+        ${run.saved ? `<a class="chip" href="files/${encodeURIComponent(run.slug)}/export.md" download>Export .md</a><button type="button" class="chip" data-print>Save as PDF</button>` : ""}
+        ${run.expires ? `<span class="byline">kept until ${esc(when(new Date(run.expires * 1000).toISOString()))}</span>` : ""}</div>
     </header>
     <nav class="tabs">${tabs}</nav>
     <div class="runlayout${tab === "timeline" && (run.lineages || []).some((p) => p.id) ? " below" : tab === "report" || tab === "papers" ? "" : " solo"}"><section class="tab-panel active">${views[tab]()}</section>
@@ -1053,9 +1055,13 @@ function showRun(tab) {
 
 // -- routing ---------------------------------------------------------------------------------
 
+// a public run's page is its own path, /public/<id>, which opens that run and no library
+const PUBLIC_RUN = (location.pathname.match(/\/public\/([0-9a-f-]{36})\/?$/) || [])[1];
+
 async function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/");
   pinned = null;
+  if (PUBLIC_RUN && (parts[0] !== "run" || parts[1] !== PUBLIC_RUN)) parts.splice(0, 2, "run", PUBLIC_RUN);
   if (parts[0] === "run" && parts[1]) {
     const slug = decodeURIComponent(parts[1]);
     if (!run || run.slug !== slug) {

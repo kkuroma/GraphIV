@@ -7,7 +7,7 @@ scripts/
   teaser.py        Figure 1, fills teaser.in.tex with one run's search scores into figures/teaser.tex
   teaser.in.tex    the TikZ template of Figure 1
   dataset.py       Figure 2, figures/dataset.pdf, from the counts pinned in dataset.json
-  dataset.json     the store's counts on 2026-11-11, as the paper states them
+  dataset.json     the database's counts on 2026-11-11, as the paper states them
   benchmarks.py    Figure 3, figures/benchmarks.pdf, from the frozen cases in benchmarks/data/cases
   retrieval.py     Figure 4, the retrieval tables and the appendix recipe tables, from benchmarks/data/runs
   runs.py          the appendix tables of the 63 test runs, from their public directories under data/runs
@@ -22,5 +22,4 @@ direnv exec . uv run python paper/scripts/retrieval.py
 cd paper && direnv exec .. latexmk -g -pdf -interaction=nonstopmode main.tex
 ```
 
-Every row of `tables/runs.tex` names its run's url on graphiv.kuroma.dev.
-`dataset.py --refresh` queries the live store instead, which no longer matches the counts the paper states.
+Every row of `tables/runs.tex` names its run's url on graphiv.kuroma.dev. `dataset.py --refresh` queries the live database instead, which no longer matches the counts the paper states.

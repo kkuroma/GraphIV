@@ -13,6 +13,8 @@ from src.report.check import (
     numbers_in,
     patch,
     place_tables,
+    repair,
+    summary,
 )
 
 EVIDENCE = {
@@ -89,15 +91,18 @@ def test_markers_left_in_the_text_count_as_cites():
     ).passed
 
 
-def test_a_name_passes_in_a_cited_paper_or_a_read_paper_title():
+def test_an_unknown_name_is_a_warning_and_passes_in_a_cited_paper_or_a_read_paper_title():
     sources = {"E1": "camel extracts the control and data flows", "E2": "attacks drop"}
     line = {"type": "finding", "text": "CaMeL explains flows with LIME.", "cites": ["E1"]}
-    assert faults(report(line), held(sources=sources)) == [
+    verdict = check(report(line), held(sources=sources))
+    assert verdict.passed and [(w["path"], w["kind"]) for w in verdict.warnings] == [
         ("sections.0.blocks.0.text", "name not in the papers cited")
     ]
     known = held(sources=sources)
     known.known = "lime: local explanations of any classifier"
-    assert check(report(line), known).passed
+    assert not check(report(line), known).warnings
+    variant = {"type": "finding", "text": "CaMeL-large separates flows.", "cites": ["E1"]}
+    assert not check(report(variant), held(sources=sources)).warnings
 
 
 def test_an_open_block_needs_its_search_run_and_a_nearest_hit_read():
@@ -140,7 +145,7 @@ def test_a_deep_report_missing_parts_gets_one_fault_at_a_new_section():
     r = report()
     verdict = check(r, held())
     contract(r, held(), "deep", False, verdict, [])
-    assert [(f["path"], f["kind"]) for f in verdict.faults] == [
+    assert verdict.passed and [(f["path"], f["kind"]) for f in verdict.warnings] == [
         ("sections.1", "deep effort needs more blocks")
     ]
     quick = check(r, held())
@@ -149,7 +154,7 @@ def test_a_deep_report_missing_parts_gets_one_fault_at_a_new_section():
     unread = check(r, held())
     contract(r, held(), "deep", True, unread, ["2404.13208"])
     assert ("reads", "deep effort needs these papers read") in [
-        (f["path"], f["kind"]) for f in unread.faults
+        (f["path"], f["kind"]) for f in unread.warnings
     ]
 
 
@@ -187,6 +192,10 @@ def test_a_whole_overview_replaces_even_when_shorter():
 def test_years_and_separators_in_numbers():
     assert numbers_in("1,804 videos in 2023 at 59.17%") == {"1804", "59.17"}
     assert numbers_in("Qwen3-VL on the J1-J2 model in 1D, 4 runs, 20x20 lattice") == set()
+    assert numbers_in("at 140.61ms and 2.4x faster on 16k tokens with a 70B model") == {
+        "140.61",
+        "2.4",
+    }
 
 
 def test_a_rounded_number_is_backed_by_its_paragraph():
@@ -211,7 +220,7 @@ def test_a_deep_report_without_a_table_gets_one_with_its_coverage():
     assert place_tables(placed, held()) == placed
     verdict = check(drawn, held())
     contract(drawn, held(), "deep", True, verdict, [], at=1)
-    assert [f["path"] for f in verdict.faults] == ["sections.1"]
+    assert [f["path"] for f in verdict.warnings] == ["sections.1"]
 
 
 def test_a_saved_fault_carries_the_text_it_sits_in():
@@ -252,8 +261,8 @@ def test_a_deep_report_cites_the_poset_sentences():
     ]
     verdict = check(r, held(read={"2503.18813", "2404.13208"}))
     contract(r, h, "deep", True, verdict, [])
-    assert [f["path"] for f in verdict.faults] == ["sections.1"]
-    assert "trace_lineages' sentences" in verdict.faults[0]["detail"]
+    assert [f["path"] for f in verdict.warnings] == ["sections.1"]
+    assert "trace_lineages' sentences" in verdict.warnings[0]["detail"]
 
 
 def test_a_deep_report_cites_every_paper_of_its_table():
@@ -266,12 +275,12 @@ def test_a_deep_report_cites_every_paper_of_its_table():
     r = report({"type": "table", "table": "T1"})
     verdict = check(r, h)
     contract(r, h, "deep", False, verdict, [])
-    assert "2503.18813" in verdict.faults[0]["detail"]
-    assert "2502.03593" not in verdict.faults[0]["detail"]
+    assert "2503.18813" in verdict.warnings[0]["detail"]
+    assert "2502.03593" not in verdict.warnings[0]["detail"]
     h.owners = {"E1": "2503.18813"}
     verdict = check(r, h)
     contract(r, h, "deep", False, verdict, [])
-    assert "2503.18813" not in verdict.faults[0]["detail"]
+    assert "2503.18813" not in verdict.warnings[0]["detail"]
 
 
 def test_a_whole_sections_list_appends_when_all_new_and_replaces_otherwise():
@@ -283,3 +292,72 @@ def test_a_whole_sections_list_appends_when_all_new_and_replaces_otherwise():
     assert not bad and [x["heading"] for x in added["sections"]] == ["Defenses", "Gaps"]
     dropped, bad = patch(kept, {"sections": [gap]})
     assert not bad and [x["heading"] for x in dropped["sections"]] == ["Gaps"]
+
+
+def test_a_number_elsewhere_in_a_cited_paper_passes():
+    line = {"type": "finding", "text": "CaMeL runs on Mip-NeRF 360 scenes.", "cites": ["E1"]}
+    assert faults(report(line)) == [("sections.0.blocks.0.text", "number not in its paragraph")]
+    whole = held(sources={"E1": "we evaluate on mip-nerf 360 and tanks", "E2": "x"})
+    assert check(report(line), whole).passed
+    joined = held(sources={"E1": "we evaluate on mip-nerf360 and tanks", "E2": "x"})
+    assert check(report(line), joined).passed
+
+
+def test_a_marker_range_cites_its_two_ends():
+    line = {"type": "finding", "text": "CaMeL separates flows and stops attacks [E1-E2]."}
+    assert check(report(line), held()).passed
+
+
+def test_repair_types_dedupes_joins_headless_sections_and_drops_unreturned_reading():
+    h = held()
+    h.owners = {"E1": "2503.18813", "E2": "2503.18813"}
+    h.names = {"2503.18813": "CaMeL"}
+    r = report(
+        {"text": "CaMeL separates flows.", "cites": ["E1"]}, {"type": "inference", "text": "x"}
+    )
+    r["sections"] += [
+        {"blocks": [{"type": "finding", "text": "CaMeL separates flows.", "cites": ["E1"]}]},
+        {"heading": "", "blocks": [{"type": "inference", "text": "y"}]},
+    ]
+    r["tldr"] = {"text": "CaMeL stops attacks.", "cites": []}
+    r["further_reading"] = ["2404.13208", "9999.99999"]
+    fixed, notes = repair(r, h)
+    assert [b["type"] for b in fixed["sections"][0]["blocks"]] == [
+        "finding",
+        "inference",
+        "inference",
+    ]
+    assert len(fixed["sections"]) == 1 and fixed["further_reading"] == ["2404.13208"]
+    assert fixed["tldr"]["cites"] == ["E1"] and len(notes) == 4
+    assert check(fixed, h).passed
+
+
+def test_a_patch_past_the_end_appends_and_a_bare_section_is_added():
+    r = report({"type": "inference", "text": "a"})
+    out, bad = patch(r, {"sections.0.blocks.7": {"type": "inference", "text": "b"}})
+    assert not bad and [b["text"] for b in out["sections"][0]["blocks"]] == ["a", "b"]
+    gap = {"heading": "Gaps", "blocks": [{"type": "inference", "text": "d"}]}
+    out, bad = patch(r, {"sections": gap})
+    assert not bad and out["sections"][-1] == gap
+
+
+def test_a_fault_reply_carries_the_paragraph_and_says_nothing_is_saved():
+    bad = report({"type": "finding", "text": "Attacks fall from 300 to 70.", "cites": ["E2"]})
+    text = summary(check(bad, held()), bad, [], held(), ["1 repeated blocks dropped"])
+    assert text.startswith("NOT SAVED: 1 faults block the save.")
+    assert "[E2] says: The number of successful attacks drops from 300 to 0" in text
+    assert "Repaired by the server: 1 repeated blocks dropped." in text
+
+
+def test_a_patch_of_objects_keyed_by_index_sets_those_paths():
+    r = report({"type": "inference", "text": "a"}, {"type": "inference", "text": "b"})
+    out, bad = patch(
+        r,
+        {
+            "overview": {"0": {"text": "framed", "cites": ["E1"]}},
+            "sections": {"0": {"heading": "Flows", "blocks": {"1": {"text": "b2"}}}},
+        },
+    )
+    assert not bad and out["overview"][0]["text"] == "framed"
+    assert out["sections"][0]["heading"] == "Flows"
+    assert [b["text"] for b in out["sections"][0]["blocks"]] == ["a", "b2"]

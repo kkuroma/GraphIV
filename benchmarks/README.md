@@ -1,8 +1,6 @@
 # benchmarks
 
-GraphIV's retrieval against the baselines it is compared with, on our three benchmarks, PaSa, SurGE and ScholarCatalyst.
-A tune is one toml under `experiments/tune/` and a test is one toml under `experiments/test/`, and each writes one directory under `data/runs/` named by its fields.
-The baselines run in this directory's own environment, since `adapters` pins `transformers` 4 and the root project runs 5, while BoundedField, PPR and cosine run on GraphIV's own code through `src/graphiv/`.
+GraphIV's retrieval against the baselines it is compared with, on our three benchmarks, PaSa, SurGE and ScholarCatalyst. The benchmarks are described in [`docs/benchmarks/`](../docs/README.md#benchmarks) and the results in [`docs/retrieval/results.md`](../docs/retrieval/results.md). A tune is one toml under `experiments/tune/` and a test is one toml under `experiments/test/`, and each writes one directory under `data/runs/` named by its fields. The baselines run in this directory's own environment, since `adapters` pins `transformers` 4 and the root project runs 5, while BoundedField, PPR and cosine run on GraphIV's own code through `src/graphiv/`.
 
 ```
 benchmarks/
@@ -36,9 +34,7 @@ direnv exec .. .venv/bin/python -m scripts.run 'qwen3_8b-surveymatch_test-*'
 direnv exec .. .venv/bin/python -m scripts.run experiments/test/nomic-pasa_test-gar_cite.toml --rerun
 ```
 
-Both take toml paths or glob patterns of names, and skip a run whose directory holds the same toml until `--rerun` is passed.
-`scripts/run.py` ranks every test of one retriever and test set in one call, so a pool is built once for all of them.
-A query is embedded once per retriever and split into `data/cache/<retriever>/queries/`, by `src/graphiv/queries.py` before anything touches the GPU.
+Both take toml paths or glob patterns of names, and skip a run whose directory holds the same toml until `--rerun` is passed. `scripts/run.py` ranks every test of one retriever and test set in one call, so a pool is built once for all of them. A query is embedded once per retriever and split into `data/cache/<retriever>/queries/`, by `src/graphiv/queries.py` before anything touches the GPU.
 
 ## Names
 
@@ -48,9 +44,7 @@ A query is embedded once per retriever and split into `data/cache/<retriever>/qu
 | test, tuned | `{retriever}-{dataset}_{split}-{recipe}_{bf,ppr}[_{tune variant}][_{variant}]_seed{n}` |
 | test, untuned | `{retriever}-{dataset}_{split}-{none,gar_cite,gar_sim,rerank}` |
 
-`none` is the retriever's own ranking, and `bm25`, `specter2` and `scincl` are retrievers that run only as `none`.
-GAR reads `nomic-{dataset}_{split}-none` as its first stage.
-A file whose name is not the one its fields give is refused, and so is an `[override]` with no variant in the name.
+`none` is the retriever's own ranking, and `bm25`, `specter2` and `scincl` are retrievers that run only as `none`. GAR reads `nomic-{dataset}_{split}-none` as its first stage. A file whose name is not the one its fields give is refused, and so is an `[override]` with no variant in the name.
 
 ## A Tune
 
@@ -74,11 +68,7 @@ terms = ["rec", "fro", "anc2", "fro2", "anc_decay", "fro_decay", "cocite", "coup
 | `at_pick` | Fit only at the core and pool the seed-0 tune picked, instead of the whole grid |
 | `[override]` | Merged over the method's table, so a variant changes only what it names |
 
-A BoundedField tune caches every train and val case's terms at each core of one pool size in `/dev/shm`, fits each core in its own process, and moves to the next pool size.
-`src/graphiv/fit.py` fits the free exponents by minibatch gradient on a smooth recall@k from a neutral start, searches the exact recall with CMA-ES from there, and keeps the point best on val.
-The core and pool best on val are picked, the first in grid order on a tie.
-A PPR tune scores every core, pool, damping, teleport set and direction on a seeded sample of one split and keeps the first best.
-A case's anchors are blocked from the retriever, both expanders and the hub count, so no case sees its own review.
+A BoundedField tune caches every train and val case's terms at each core of one pool size in `/dev/shm`, fits each core in its own process, and moves to the next pool size. `src/graphiv/fit.py` fits the free exponents by minibatch gradient on a smooth recall@k from a neutral start, searches the exact recall with CMA-ES from there, and keeps the point best on val. The core and pool best on val are picked, the first in grid order on a tie. A PPR tune scores every core, pool, damping, teleport set and direction on a seeded sample of one split and keeps the first best. A case's anchors are blocked from the retriever, both expanders and the hub count, so no case sees its own review.
 
 | File in `runs/tune/<name>/` | Holds |
 | --- | --- |

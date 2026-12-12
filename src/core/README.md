@@ -1,7 +1,6 @@
 # core
 
-The data types every layer passes around, and the clients underneath them.
-It imports nothing else from `src`, so it sits at the bottom of the layer order.
+The data types every layer passes around, and the clients underneath them. It imports nothing else from `src`, so it sits at the bottom of the layer order.
 
 ```
 schema.py              the shapes that cross a step boundary, and the Retriever and Reranker protocols
@@ -12,5 +11,4 @@ fetch.py               where a paper's full text sits on disk, fetched from arXi
 config.py              config.toml, with each relative path anchored to the file's own directory
 ```
 
-`Paper` and `Query` are the only shapes that cross a step boundary.
-A `Paper` field left at `None` has not been computed yet, and the first step that needs it fills it in.
+`Paper` and `Query` are the only shapes that cross a step boundary. A `Paper` field left at `None` has not been computed yet, and the first step that needs it fills it in.

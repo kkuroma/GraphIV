@@ -113,6 +113,7 @@ let
     (toString cfg.dataDir)
     s.serve.CACHE_PATH
     s.serve.RUNS_PATH
+    s.serve.PUBLIC_RUNS_PATH
     s.manager.STATE_PATH
     s.export.EXPORT_PATH
   ];
@@ -167,7 +168,7 @@ let
           "${cfg.package}/bin/graphiv-serve --http --role ${role}";
       # the api loads a 400MB graph export before it answers anything
       TimeoutStartSec = "5min";
-      # the public server keeps its runs in memory, so it alone cannot write the runs directory
+      # the public server writes a run only once its report passes, and into its own directory
       ReadWritePaths = lib.unique (
         [
           s.serve.CACHE_PATH
@@ -175,6 +176,7 @@ let
           s.dataset.PDF_PATH
         ]
         ++ lib.optional (role != "public") s.serve.RUNS_PATH
+        ++ lib.optional (role == "public") s.serve.PUBLIC_RUNS_PATH
       );
       ReadOnlyPaths = [ s.dataset.GRAPH_PATH ];
     };
@@ -369,6 +371,10 @@ in
                 ''"''${package}/share/graphiv/retrieval_recipes"''
                 "Tuned retrieval recipes";
             RUNS_PATH = derived types.str "${toString cfg.stateDir}/runs" ''"''${stateDir}/runs"'' "Saved report runs";
+            PUBLIC_RUNS_PATH = derived types.str "${toString cfg.stateDir}/public-runs" ''"''${stateDir}/public-runs"'' "Saved public report runs, reachable by link alone";
+            PUBLIC_RUNS_DAYS = opt types.int 3 "Days a public report is kept after its save (0 means no limit)";
+            PUBLIC_RUNS_KEPT = opt types.int 1000 "Most public reports kept, oldest deleted first (0 means no limit)";
+            LIBRARY_URL = opt types.str "" "Research library address a report links to (empty means none)";
             CACHE_PATH = derived types.str "${toString cfg.stateDir}/cache" ''"''${stateDir}/cache"'' "Model reply cache (safe to delete)";
             FETCH = opt types.bool true "Fetch missing papers from arXiv";
             PDFTOTEXT =
@@ -406,6 +412,7 @@ in
 
           export = section "Export and Publishing" {
             EXPORT_PATH = derived types.str "${toString cfg.dataDir}/export" ''"''${dataDir}/export"'' "Database dumps and Parquet releases";
+            KEEP = opt types.int 3 "Newest exports kept on disk";
             DATA_REPO = opt types.str "" "Data release HF repo (empty skips)";
             CITATION_REPO = opt types.str "" "Intent classifier HF repo (empty skips)";
             SURVEY_REPO = opt types.str "" "Review classifier HF repo (empty skips)";
@@ -500,7 +507,6 @@ in
           };
 
           benchmarks = section "Benchmark Release" {
-            CUTOFF = opt types.str "2026-10-22" "Last mined review date (release version)";
             SURVEYMATCH_FLOOR = opt types.int 100 "Min refs per SurveyMatch review";
             FRONTIERMATCH_FLOOR = opt types.int 25 "Min refs per FrontierMatch review";
             CONSENSUSMATCH_FLOOR = opt types.int 25 "Min refs per ConsensusMatch review";

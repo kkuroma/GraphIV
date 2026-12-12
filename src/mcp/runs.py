@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 import threading
 import time
 import uuid
@@ -76,6 +77,8 @@ class Run:
     report: str = ""
     checked: dict[str, Any] = field(default_factory=dict)
     saved: str = ""
+    # what save_report handed the caller once the report passed, given again on a later save
+    answer: str = ""
     folder: Path | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -484,3 +487,51 @@ def dump_calls(out: Path, run: Run) -> None:
     with open(out / "calls.jsonl", "w", encoding="utf-8") as f:
         for call in run.calls:
             f.write(json.dumps(call) + "\n")
+
+
+def saved_at(folder: Path) -> float:
+    """
+    When a saved run's report was last written, read from its run.json
+
+    Args:
+        folder: The run's directory.
+
+    Returns:
+        The time in seconds, the directory's own time when run.json carries none.
+    """
+    try:
+        stamp = str(json.loads((folder / "run.json").read_text(encoding="utf-8")).get("saved", ""))
+        return datetime.fromisoformat(stamp).timestamp()
+    except (OSError, ValueError):
+        return folder.stat().st_mtime
+
+
+def prune(root: Path, days: int, most: int) -> list[str]:
+    """
+    Deletes the saved runs older than a number of days, then the oldest past a number of runs
+
+    A deleted run is also dropped from memory, so a later call cannot write its directory back.
+
+    Args:
+        root: The runs directory.
+        days: How long a run is kept, 0 for no limit.
+        most: How many runs are kept, 0 for no limit.
+
+    Returns:
+        The ids deleted.
+    """
+    if not root.is_dir():
+        return []
+    found = [f for f in root.iterdir() if f.is_dir() and is_id(f.name.removesuffix(HIDDEN))]
+    ages = sorted(((saved_at(f), f) for f in found), key=lambda pair: pair[0], reverse=True)
+    cutoff = time.time() - days * 86400
+    gone = [f for i, (at, f) in enumerate(ages) if (days and at < cutoff) or (most and i >= most)]
+    for folder in gone:
+        session = folder.name.removesuffix(HIDDEN)
+        with GUARD:
+            held = RUNS.pop(session, None)
+        if held is not None:
+            held.ended = True
+            held.folder = None
+        shutil.rmtree(folder, ignore_errors=True)
+    return [f.name.removesuffix(HIDDEN) for f in gone]

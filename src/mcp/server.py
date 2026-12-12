@@ -2,7 +2,7 @@
 The six tools and both transports, holding the database, the graph and the model for the process
 
 The docstrings here are what the calling model reads, so they say what a tool is for and when
-A call passing a session_id that start_session issued is logged into that run, any other is not
+Every call passes the session_id start_session issued and is logged into that run
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -52,31 +52,81 @@ from src.report.check import (
     lined,
     name_of,
     place_tables,
+    repair,
     summary,
 )
 from src.report.check import patch as patch_draft
-from src.report.render import render
+from src.report.render import answer, relations_md, render
 
 LOG = logging.getLogger(__name__)
 
-mcp = FastMCP("graphiv")
+mcp = FastMCP(
+    "graphiv",
+    instructions=(
+        "Search and read about 3 million arXiv papers. For a single lookup, call any tool without "
+        "a session_id. For a research report, call start_session, pass its session_id to every "
+        "call, and follow the line each reply ends with. When save_report replies PASSED, your "
+        "reply to the user is the answer under its line, copied as written."
+    ),
+)
 DEEP = (
     " Deep effort: before save_report, this session needs a table from read_paper with a schema "
     "(a choice field for the strand of work and bool fields for kinds of evidence), a "
     "trace_lineages call whose citing sentences at least three findings cite, and a focused "
     "search checking each open area with one of its nearest hits read; the report places the "
-    "table, its coverage, the poset and the open blocks."
+    "table, its coverage, the citation graph and the open blocks."
 )
+# the calls each kind of question takes after start_session, which its reply names
+PLANS = {
+    "answer": (
+        "read the papers that best answer it, four per read_paper call with one specific "
+        "question each, follow a baseline or rival a read names with recall_paper, then "
+        "save_report"
+    ),
+    "evolution": (
+        "read the paper the question starts from if it names one, list_citations on it with "
+        "direction cited_by and intents extends, critiques, compares, call trace_lineages with a "
+        "short phrase for the field and that paper in past, read the papers on its chain and the "
+        "ones argued with most, then save_report citing the citing sentences it returned"
+    ),
+    "methods": (
+        "pick the papers doing the work, read them with read_paper and a schema (one choice "
+        "field for the approach, bool fields for kinds of evidence, one float for a headline "
+        "number), then save_report placing the table and its coverage"
+    ),
+    "open_areas": (
+        "read the central papers asking what they leave unsolved, check each candidate with a "
+        "focused search naming it and read its nearest hit, then save_report with an open block "
+        "for each candidate no paper covers"
+    ),
+    "papers": (
+        "search_papers with three or more wordings at limit 50, read four to six to confirm what "
+        "they do, then save_report listing every relevant hit under further_reading"
+    ),
+    "person": (
+        "search_papers with no query and the person in filter authors, group their papers, read "
+        "the main ones, then save_report"
+    ),
+}
 
 
 # an instance set read only writes nothing, so its runs live in memory alone
 READONLY = os.environ.get("GRAPHIV_READONLY") == "1"
 UNKNOWN = "Unknown session_id {session}. Call start_session for a new one."
 ENDED = "Session {session} was ended. Call start_session for a new one."
-UNTRACKED = (
-    "\n\nThis call passed no session_id, so it was not recorded and gives no markers a report can "
-    "cite. Repeat it with the session_id start_session returned if the report needs it."
+# the fewest calls of each kind a session makes before save_report saves, by effort
+MINIMUM = {
+    "quick": {"search_papers": 4, "papers read": 6, "list_citations": 0, "trace_lineages": 1},
+    "standard": {"search_papers": 8, "papers read": 12, "list_citations": 1, "trace_lineages": 1},
+    "deep": {"search_papers": 16, "papers read": 24, "list_citations": 2, "trace_lineages": 1},
+}
+ALREADY = (
+    "This report already passed and is saved, so nothing was changed. Your reply to the user is "
+    "the answer under the line, copied as written, and no more tools are needed."
 )
+# what separates the notes for the caller from the answer it gives the user
+ANSWER_LINE = "----- the answer for the user -----"
+NO_SESSION = "save_report needs the session_id of the start_session whose calls the report cites."
 # start_session's two searches of the question, and how far back the recent one reaches
 OPENING = 30
 RECENT_DAYS = 730
@@ -132,36 +182,77 @@ async def logged(
     request: Request | None = None,
 ) -> str:
     """
-    Runs one tool body off the event loop, recording the call when it names an open session
+    Runs one tool body off the event loop, recording it and counting what is left in a session
+
+    A call without a session_id gets the same answer, unrecorded and with no markers.
 
     Args:
-        session_id: The id start_session issued, or empty for a call nothing records.
+        session_id: The id start_session issued, or empty for a single call.
         tool: The tool name.
         args: What the caller passed.
         body: A callable taking the run and the context and returning the reply.
         request: The call of a tool that asks a model, whose metadata carries the caller's answers.
 
     Returns:
-        The reply, the prompts the caller has to answer, or why the session id was refused.
+        The reply, or the prompts the caller has to answer.
     """
     LOG.info("call %s in %s", tool, session_id or "no session")
-    if session_id.strip():
-        found = runs.find(root(), session_id.strip())
-        if found is None:
-            return UNKNOWN.format(session=session_id)
-        if found.ended:
-            return ENDED.format(session=session_id)
-        run = found
-    else:
-        run = runs.Run(session="", tracked=False)
+    if not session_id.strip():
+        reply, _ = await to_thread.run_sync(
+            attempt, runs.Run(session="", tracked=False), body, request
+        )
+        return reply
+    found = runs.find(root(), session_id.strip())
+    if found is None:
+        return UNKNOWN.format(session=session_id)
+    if found.ended:
+        return ENDED.format(session=session_id)
+    run = found
     began = time.time()
     reply, final = await to_thread.run_sync(attempt, run, body, request)
     if not final:
         return reply
-    if run.tracked:
-        run.log(tool, args, reply, began)
-        return reply
-    return reply + UNTRACKED
+    run.log(tool, args, reply, began)
+    return reply + "\n\n" + left_line(run)
+
+
+def left(run: runs.Run) -> dict[str, int]:
+    """
+    The calls of each kind a session still owes before save_report saves
+
+    Args:
+        run: The run.
+
+    Returns:
+        Count by kind, only the kinds still owed.
+    """
+    made = {
+        tool: sum(1 for c in run.calls if c["tool"] == tool)
+        for tool in ("search_papers", "list_citations", "trace_lineages")
+    }
+    made["papers read"] = len(run.papers)
+    need = MINIMUM.get(run.effort, MINIMUM["quick"])
+    return {k: n - made[k] for k, n in need.items() if made[k] < n}
+
+
+def left_line(run: runs.Run) -> str:
+    """
+    The line every reply in a session ends with, saying what is left before saving
+
+    Args:
+        run: The run.
+
+    Returns:
+        The line.
+    """
+    owed = left(run)
+    if not owed:
+        return "save_report can save now. More calls are fine if the question needs them."
+    asks = [
+        f"read {n} more papers" if k == "papers read" else f"call {k} {n} more times"
+        for k, n in owed.items()
+    ]
+    return f"Before save_report can save: {', '.join(asks)}."
 
 
 def sources(run: runs.Run) -> dict[str, str]:
@@ -202,38 +293,53 @@ def held(filter: dict[str, Any] | None) -> Filter:
 
 
 @mcp.tool()
-async def start_session(title: str, question: str = "", effort: str = "quick") -> str:
+async def start_session(
+    title: str,
+    question: str = "",
+    effort: str = "quick",
+    kind: Literal["answer", "evolution", "methods", "open_areas", "papers", "person"] = "answer",
+) -> str:
     """
-    Opens a study and returns its session_id, which every later call of the study passes
+    Opens a study and returns its session_id and the calls its kind of question takes
 
     Call it once before the first search of a study, with a short title of your own for the study,
-    the user's question word for word, and the effort the user's message names.
+    the user's question word for word, the effort the user's message names, and the kind of
+    question, and follow the calls the reply lists.
     At standard and deep effort the reply already holds two focused searches of that question, or
     around the paper it names by arXiv id, one over all years and one over the last two, so start
     from those.
-    A call passing the id is logged into the study, and its markers are the ones save_report checks.
-    A call without it gets the same answer but leaves no record and carries no markers.
+    Every later call passes the id, and its markers are the ones save_report checks.
+    Each effort sets the fewest searches, papers read, list_citations and trace_lineages calls
+    before save_report saves, and every reply says what is left; more calls are always allowed.
 
     Args:
         title: A proper title for the study in a few words, never the user's question copied.
         question: The user's question, word for word.
         effort: quick, standard or deep; save_report holds a deep report to the deep steps.
+        kind: answer for what a paper or field found; evolution for how an idea developed or who
+        built on or disputed a paper; methods for how approaches compare; open_areas for what is
+        unsolved; papers for a list of papers; person for one author's work.
     """
     if not title.strip():
         return "Pass a title."
     level = effort.strip().lower() if effort.strip().lower() in EFFORTS else "quick"
+    plan = PLANS.get(kind, PLANS["answer"])
     began = time.time()
     run = await to_thread.run_sync(lambda: runs.start(root(), title, level))
     run.question = question.strip()
     started = f'Session {run.session} started at {level} effort. Pass session_id="{run.session}"'
-    reply = f"{started} to every call of it." + (DEEP if level == "deep" else "")
+    reply = f"{started} to every call of it.\nFor this kind of question ({kind}): {plan}."
+    reply += DEEP if level == "deep" else ""
     if question.strip() and level != "quick":
         found = await to_thread.run_sync(lambda: opening(run, question))
         reply += f"\n\n{found}"
         run.log(
-            "start_session", {"title": title, "question": question, "effort": level}, reply, began
+            "start_session",
+            {"title": title, "question": question, "effort": level, "kind": kind},
+            reply,
+            began,
         )
-    return reply
+    return f"{reply}\n\n{left_line(run)}"
 
 
 def opening(run: runs.Run, question: str) -> str:
@@ -298,7 +404,7 @@ async def recall_paper(  # noqa: D417
         and a quarantined LLM".
         filter: Optional. {"exclude": [arxiv ids], "authors": [names as written on arXiv, any of
         them must be listed], "date_range": ["YYYY-MM-DD" or null, "YYYY-MM-DD" or null]}.
-        session_id: The id start_session returned; without it the call is not recorded.
+        session_id: The id start_session returned, or empty for a single call nothing records.
     """
     args = {"description": description, "filter": filter}
     return await logged(
@@ -340,7 +446,7 @@ async def search_papers(  # noqa: D417
         filter: Optional. {"exclude": [arxiv ids], "authors": [names, any of them], "date_range":
         [start or null, end or null]}.
         limit: How many papers, at most 50.
-        session_id: The id start_session returned; without it the call is not recorded.
+        session_id: The id start_session returned, or empty for a single call nothing records.
 
     Returns:
         One entry per paper, best first: id, date, title, authors, topic, then the opening of its
@@ -391,7 +497,7 @@ async def read_paper(  # noqa: D417
         question: What you need from each.
         schema: Optional fields, or a table id like "T1" to reuse its fields, to answer each paper
         field by field instead of with sentences.
-        session_id: The id start_session returned; without it the call is not recorded.
+        session_id: The id start_session returned, or empty for a single call nothing records.
     """
     args = {"arxiv_ids": arxiv_ids, "question": question, "schema": schema}
     return await logged(
@@ -425,7 +531,7 @@ async def list_citations(  # noqa: D417
         direction: cited_by or cites.
         intents: Optional intents to keep.
         limit: How many papers, at most 100.
-        session_id: The id start_session returned; without it the call is not recorded.
+        session_id: The id start_session returned, or empty for a single call nothing records.
     """
     args = {"arxiv_id": arxiv_id, "direction": direction, "intents": intents, "limit": limit}
     return await logged(
@@ -449,12 +555,14 @@ async def trace_lineages(  # noqa: D417
     """
     Maps how a field developed: which papers extend, critique or compare against which
 
+    Use it when the question asks how an idea or field evolved, or where it argues.
     It searches `query` in survey mode for the field's past and in focused mode over the last two
     years for its present, adds the papers this session read and the papers that argue with several
     of those, and keeps every citation among them that carries an intent.
     The reply gives the longest chain of work, the papers argued with most with what later papers
     say of each, and the newest positions taken; each citing sentence has a marker a report cites.
-    The result is a poset with an id like P1, which a report places with a lineage block.
+    The result is a citation graph with an id like P1, which a report places with a lineage block.
+    Without this call, a saved report still draws the citations among the papers it cites.
 
     Args:
         query: A short phrase for the field, like "state space models as an alternative to
@@ -462,7 +570,7 @@ async def trace_lineages(  # noqa: D417
         past: Papers to add to the past, like the one the question names.
         present: Papers to add to the present.
         intents: Which of extends, critiques, compares an edge may carry; all three by default.
-        session_id: The id start_session returned; without it the call is not recorded.
+        session_id: The id start_session returned, or empty for a single call nothing records.
     """
     args = {"query": query, "past": past, "present": present, "intents": intents}
     return await logged(
@@ -552,26 +660,37 @@ async def save_report(  # noqa: D417
     - {"type": "table", "table": "T1"}, a table read_paper filled from a schema;
     - {"type": "coverage", "table": "T1", "rows": a choice field, "columns": [bool fields] or [one
       choice field]}, the table's papers counted per cell, each count with its markers;
-    - {"type": "lineage", "poset": "P1", "papers": [the ids the section discusses]}, the poset
-      trace_lineages returned drawn on those papers with the citing sentences among them.
-    The server draws tables, coverage, posets and the searches behind open blocks; tables and
-    posets you do not place are added at the end.
+    - {"type": "lineage", "poset": "P1", "papers": [the ids the section discusses]}, the citation
+      graph trace_lineages returned drawn on those papers with the citing sentences among them.
+    The server draws tables, coverage, citation graphs and the searches behind open blocks; tables
+    and citation graphs you do not place are added at the end.
+    The server fixes what it can itself: an untyped block, a repeated block, a section without a
+    heading, further reading no tool returned, a paper the TL;DR names without its marker.
+    Only a claim the session cannot back blocks the save; other faults come back as warnings.
+    Once it passes, the reply holds the answer for the user: give it to them as your reply.
     A marker is one a reply gave, like [Karpukhin7], never an arXiv id, and goes in brackets in the
     text right after the claim or the paper name it supports; a paper named in the TL;DR carries
     one of its own markers. An optional "cites" list takes more markers for the end of the text.
-    A finding citing a poset's sentence states who extends, critiques or compares against whom.
+    A finding citing a citing sentence states who extends, critiques or compares against whom.
 
     Args:
         session_id: The id start_session returned for this study.
         report: The whole report, on the first call or to replace the draft.
         patch: Only the fields a failed check named, by their paths.
     """
+    if not session_id.strip():
+        return NO_SESSION
     found_run = runs.find(root(), session_id.strip())
     if found_run is None:
         return UNKNOWN.format(session=session_id)
     if found_run.ended:
         return ENDED.format(session=session_id)
     run = found_run
+    if run.answer:
+        return f"{ALREADY}\n\n{ANSWER_LINE}\n\n{run.answer}"
+    if left(run):
+        run.draft = report if report is not None else run.draft
+        return f"Not checked, and the draft is kept: the session is not done. {left_line(run)}"
     began = time.time()
     bad: list[str] = []
     if report is not None:
@@ -582,14 +701,16 @@ async def save_report(  # noqa: D417
         return "No draft is held for this session yet. Send the whole report first."
     else:
         return "Pass report, or patch after a failed check."
-    run.draft = draft
+    sent = draft
 
-    def body() -> tuple[Any, dict[str, object], str, str, list[str]]:
-        further = draft.get("further_reading") if isinstance(draft, dict) else None
+    def body() -> tuple[Any, ...]:
+        further = sent.get("further_reading") if isinstance(sent, dict) else None
         holdings = held_by(
             run, [str(a).strip() for a in further or []] if isinstance(further, list) else []
         )
-        drawn = place_tables(draft, holdings) if run.effort == "deep" else draft
+        fixed, notes = repair(sent, holdings)
+        run.draft = fixed
+        drawn = place_tables(fixed, holdings) if run.effort == "deep" else fixed
         verdict = check(drawn, holdings)
         for path in bad:
             verdict.add(
@@ -598,33 +719,98 @@ async def save_report(  # noqa: D417
         traced = any(c["tool"] == "trace_lineages" for c in run.calls)
         owed = run.opening + run.forward + run.argued
         unread = [a for a in dict.fromkeys(owed) if a not in run.papers]
-        own = draft.get("sections") if isinstance(draft, dict) else None
+        own = fixed.get("sections") if isinstance(fixed, dict) else None
         at = len(own) if isinstance(own, list) else None
         contract(drawn, holdings, run.effort, traced, verdict, unread, at)
         kept = lined(verdict, drawn)
         if not verdict.drawable:
-            return verdict, kept, "", "", []
+            return verdict, kept, "", "", [], holdings, notes, drawn, set()
         markdown, tldr, unplaced = render(drawn, holdings)
-        return verdict, kept, markdown, tldr, unplaced
-
-    verdict, kept, markdown, tldr, unplaced = await to_thread.run_sync(body)
-    reply = summary(verdict, draft, unplaced)
-    if markdown and PUBLIC:
-        run.report, run.checked = markdown, kept
-        run.saved = datetime.now().isoformat(timespec="seconds")
-        reply += f"\n\n{markdown}"
-    elif markdown:
-        blocks = [b for _, b in blocks_of(draft) if isinstance(b, dict)] + [draft["tldr"]]
+        blocks = [b for _, b in blocks_of(drawn) if isinstance(b, dict)] + [drawn["tldr"]]
         labels = {c for b in blocks for c in cites_of(b)[0]}
         cited = {run.evidence[m].arxiv_id for m in labels if m in run.evidence}
         run.graph = graph.citation_graph(load(), run.served, set(run.papers), cited)
-        folder = runs.write(load().runs, run, str(draft["question"]), markdown, kept, tldr)
-        _ = await to_thread.run_sync(categories.file_run, folder, load().dsn)
-        reply += "\nThe run is done."
+        # a report placing no citation graph gets the one among the papers it cites
+        drawn_graph = run.graph and not any(b.get("type") == "lineage" for b in blocks)
+        related = relations_md(run.graph, cited, holdings) if drawn_graph else ""
+        markdown += f"\n{related}" if related else ""
+        return verdict, kept, markdown, tldr, unplaced, holdings, notes, drawn, cited
+
+    verdict, kept, markdown, tldr, unplaced, holdings, notes, drawn, cited = (
+        await to_thread.run_sync(body)
+    )
+    if not verdict.passed or not markdown:
+        reply = summary(verdict, run.draft, unplaced, holdings, notes)
+        if markdown and not PUBLIC:
+            folder = runs.write(load().runs, run, str(drawn["question"]), markdown, kept, tldr)
+            _ = await to_thread.run_sync(categories.file_run, folder, load().dsn)
+    else:
+        settings = serving()
+        into = settings.public_runs if PUBLIC else load().runs
+        folder = runs.write(into, run, str(drawn["question"]), markdown, kept, tldr)
+        if PUBLIC:
+            run.persist()
+            _ = runs.prune(settings.public_runs, settings.public_days, settings.public_most)
+        else:
+            _ = await to_thread.run_sync(categories.file_run, folder, load().dsn)
+        where = link(settings.library, run.session, folder, settings.public_days)
+        run.answer = answer(drawn, holdings, run.graph or {}, cited, where)
+        reply = f"{passed(verdict, notes)}\n\n{ANSWER_LINE}\n\n{run.answer}"
     run.log("save_report", {"report": report, "patch": patch}, reply, began)
     if run.folder is not None:
         runs.dump_calls(run.folder, run)
     return reply
+
+
+def link(library: str, session: str, folder: Path, days: int = 0) -> str:
+    """
+    Where the user opens a saved report: its page in the library, or its file when no library is set
+
+    A public run's page is its own path, since the library lists only private runs, and says how
+    long it is kept.
+
+    Args:
+        library: The library's address, empty when none is set.
+        session: The run's id.
+        folder: The run's directory.
+        days: How long a public run is kept, 0 for no limit.
+
+    Returns:
+        The link or the path.
+    """
+    if not library:
+        return f"{folder / 'report.md'} (session {session})"
+    if not PUBLIC:
+        return f"{library}/#/run/{session}"
+    kept = f", kept for {days} days with a markdown export on the page" if days else ""
+    return f"{library}/public/{session}{kept}"
+
+
+def passed(verdict: Any, notes: list[str]) -> str:
+    """
+    The opening of a passing reply, which tells the caller to give the user the answer
+
+    Args:
+        verdict: The check's result.
+        notes: What the server repaired itself.
+
+    Returns:
+        The lines.
+    """
+    lines = [
+        f"PASSED and saved: {verdict.markers} markers, every one resolved. The research is done. "
+        "Your final reply to the user is the whole answer under the line, copied as written, "
+        'never a summary or "Done"; call no more tools, since the link is for the user to open.'
+    ]
+    if verdict.warnings:
+        lines.append(
+            "Warnings, saved as they are: "
+            + "; ".join(f"{w['path']} {w['kind']}" for w in verdict.warnings)
+            + "."
+        )
+    if notes:
+        lines.append("Repaired by the server: " + "; ".join(notes) + ".")
+    return "\n".join(lines)
 
 
 # an instance set read only registers nothing that writes a file, which is save_report alone
@@ -645,6 +831,10 @@ class Serving:
     admin_port: int
     allowed_hosts: list[str]
     runs: Path
+    public_runs: Path
+    public_days: int
+    public_most: int
+    library: str
     pdfs: Path
     fetch: bool
 
@@ -666,6 +856,10 @@ def serving() -> Serving:
         admin_port=int(block["PUBLIC_ADMIN_PORT" if PUBLIC else "ADMIN_PORT"]),
         allowed_hosts=[str(one) for one in block.get("ALLOWED_HOSTS", [])],
         runs=Path(str(block["RUNS_PATH"])),
+        public_runs=Path(str(block.get("PUBLIC_RUNS_PATH") or block["RUNS_PATH"] + "-public")),
+        public_days=int(block.get("PUBLIC_RUNS_DAYS", 0)),
+        public_most=int(block.get("PUBLIC_RUNS_KEPT", 0)),
+        library=str(block.get("LIBRARY_URL", "")).rstrip("/"),
         pdfs=Path(str(config["dataset"]["PDF_PATH"])),
         fetch=bool(block.get("FETCH", False)),
     )
@@ -709,7 +903,14 @@ def run(http: bool = False, role: str = "both", port: int = 0) -> None:
         page = FastMCP("graphiv-webui")
         secure(page, settings)
         page.settings.port = settings.frontend_port
-        mount(page, settings.runs, settings.pdfs, settings.fetch)
+        mount(
+            page,
+            settings.runs,
+            settings.pdfs,
+            settings.fetch,
+            settings.public_runs,
+            settings.public_days,
+        )
         page.run(transport="streamable-http")
         return
     secure(mcp, settings)
@@ -717,9 +918,18 @@ def run(http: bool = False, role: str = "both", port: int = 0) -> None:
     if not mcp.settings.port:
         raise SystemExit("[serve] PUBLIC_PORT is 0, so the public server has no port")
     if role != "api":
-        mount(mcp, settings.runs, settings.pdfs, settings.fetch)
+        mount(
+            mcp,
+            settings.runs,
+            settings.pdfs,
+            settings.fetch,
+            settings.public_runs,
+            settings.public_days,
+        )
     _ = load()
     written = root()
+    if PUBLIC:
+        _ = runs.prune(settings.public_runs, settings.public_days, settings.public_most)
     if written is not None:
         runs.adopt(written)
         LOG.info("filed %d runs under their categories", categories.file_all(written, load().dsn))

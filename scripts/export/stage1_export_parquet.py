@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
+import os
 import shutil
 import time
 import tomllib
 from collections.abc import Iterator
-from datetime import date
 from pathlib import Path
 from typing import Any, LiteralString
 
+import layout
 import numpy as np
 import psycopg
 import pyarrow as pa
@@ -30,6 +30,8 @@ from src.core.config import load_config
 # the order stage1_label_citation.py trained with, since a checkpoint stores indices and not names
 INTENTS = ("uses", "extends", "compares", "motivates", "background", "critiques")
 SURVEY = ("other", "survey")
+# the hf/ directory each classifier is published from, which is also its repo
+MODELS = ("citation_intent", "survey")
 BATCH = 50_000
 # rows a file, chosen so each lands at a few hundred MB
 PER_FILE = {"papers": 500_000, "topics": 5_000_000, "citations": 20_000_000}
@@ -60,6 +62,12 @@ JOIN papers t ON t.arxiv_id = c.target_id AND t.stage >= 3
 WHERE c.target_id IS NOT NULL
 ORDER BY c.source_id, c.citation_id
 """
+# what the data card sets the release against, counted inside the export's one transaction
+TOTALS: dict[str, LiteralString] = {
+    "snapshot": "SELECT count(*) FROM papers",
+    "extracted": "SELECT count(*) FROM citations",
+    "unparsable": "SELECT count(*) FROM papers WHERE stage >= 3 AND NOT is_citation_parsable",
+}
 QUERIES: dict[str, LiteralString] = {
     "papers": PAPERS,
     "topics": TOPICS,
@@ -247,19 +255,60 @@ def classifier(
     return hashlib.sha256((out / "model.safetensors").read_bytes()).hexdigest()
 
 
-def export(cfg: dict[str, Any], target: Path) -> None:
+def totals(conn: psycopg.Connection) -> dict[str, int]:
     """
-    Writes the three tables and both classifiers under target, replacing it only once all landed
+    What the database holds beyond the release, which the data card sets the release against
+
+    Args:
+        conn: A connection inside the export's one transaction.
+
+    Returns:
+        Every paper in the snapshot, every citation extracted, and the papers with no bibliography.
+    """
+    out: dict[str, int] = {}
+    for name, sql in TOTALS.items():
+        row = conn.execute(sql).fetchone()
+        out[name] = int(row[0]) if row else 0
+    return out
+
+
+def link_unchanged(model: Path, sha: str, root: Path, release: Path) -> None:
+    """
+    Swaps a classifier's weights for a hard link to an older export's identical file
+
+    The classifiers change only on a retrain, so most weeks this keeps one copy on disk
+
+    Args:
+        model: The new weights.
+        sha: Their sha256.
+        root: EXPORT_PATH.
+        release: The export being written, which is never linked to itself.
+    """
+    for other in sorted(root.iterdir(), reverse=True):
+        old = layout.repo(other, model.parent.name.removesuffix(".part")) / model.name
+        if other == release or not layout.RELEASE.match(other.name) or not old.is_file():
+            continue
+        if hashlib.sha256(old.read_bytes()).hexdigest() == sha:
+            model.unlink()
+            os.link(old, model)
+        return
+
+
+def export(cfg: dict[str, Any], release: Path) -> None:
+    """
+    Writes the three tables and both classifiers into the export's hf/, each once all of it landed
 
     Args:
         cfg: The parsed config.
-        target: The export directory, graphiv-<date>.
+        release: The export, graphiv-<date>/.
     """
-    part = target.with_name(f"{target.name}.part")
-    shutil.rmtree(part, ignore_errors=True)
-    part.mkdir(parents=True)
+    data = layout.repo(release, "data")
+    parts = {name: layout.repo(release, f"{name}.part") for name in ("data", *MODELS)}
+    for part in parts.values():
+        shutil.rmtree(part, ignore_errors=True)
+        part.mkdir(parents=True)
     clock = time.time()
-    done, landed = 0, False
+    done = 0
     try:
         with psycopg.connect(str(cfg["database"]["PG_DEST"])) as conn:
             # one snapshot for all three, so a stage writing meanwhile cannot split them
@@ -273,14 +322,14 @@ def export(cfg: dict[str, Any], target: Path) -> None:
                 " WHERE c.relname = 'citations'"
             ).fetchone()
             total = 2 * papers + int(row[0] if row else 0)
-            print(f"[export] {papers:,} papers into {target}", flush=True)
+            print(f"[export] {papers:,} papers into {data}", flush=True)
             counts: dict[str, int] = {}
             for name, sql in QUERIES.items():
                 if name == "citations":
                     # a cursor plans for its first rows, which walks the source index across 55 GB
                     _ = conn.execute("SET LOCAL cursor_tuple_fraction = 1.0")
                     print("[citations] sorting the resolved citations", flush=True)
-                shards = Shards(part, name)
+                shards = Shards(parts["data"], name)
                 for rows in batches(conn, name, sql):
                     table = papers_table(rows) if name == "papers" else plain_table(name, rows)
                     shards.write(table)
@@ -288,6 +337,8 @@ def export(cfg: dict[str, Any], target: Path) -> None:
                     print(f"[{name}] {done:,}/{max(total, done):,} rows", flush=True)
                 shards.close()
                 counts[name] = shards.rows
+            print("[export] counting what the release leaves out", flush=True)
+            beyond = totals(conn)
         print("[classifiers] citation intent and survey", flush=True)
         cl = cfg["citation_labeler"]
         survey = Path(str(cfg["survey"]["MODEL_PATH"]))
@@ -299,7 +350,7 @@ def export(cfg: dict[str, Any], target: Path) -> None:
                 INTENTS,
                 str(Path(str(cl["LABELER_PATH"])) / "tokenizer"),
                 int(cl["LABELER_MAX_SEQ"]),
-                part / "classifiers" / "citation_intent",
+                parts["citation_intent"],
             ),
             "survey": classifier(
                 str(recipe["model"]["NAME"]),
@@ -307,24 +358,22 @@ def export(cfg: dict[str, Any], target: Path) -> None:
                 SURVEY,
                 str(recipe["model"]["NAME"]),
                 int(recipe["model"]["MAX_LEN"]),
-                part / "classifiers" / "survey",
+                parts["survey"],
             ),
         }
-        manifest = {
-            "written": date.today().isoformat(),
-            "rows": counts,
-            "classifiers": weights,
-        }
-        _ = (part / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        landed = True
-    finally:
-        if not landed:
+        root = Path(str(cfg["export"]["EXPORT_PATH"]))
+        for name, sha in weights.items():
+            link_unchanged(parts[name] / "model.safetensors", sha, root, release)
+    except BaseException:
+        for part in parts.values():
             shutil.rmtree(part, ignore_errors=True)
-    shutil.rmtree(target, ignore_errors=True)
-    _ = part.replace(target)
+        raise
+    for name, part in parts.items():
+        layout.replace(part, layout.repo(release, name))
+    layout.record(release, "data", {"rows": counts, **beyond, "classifiers": weights})
     print(f"[export] {done:,}/{done:,} rows", flush=True)
     print(
-        f"[export] wrote {target}: {counts['papers']:,} papers, {counts['topics']:,} topics,"
+        f"[export] wrote {data}: {counts['papers']:,} papers, {counts['topics']:,} topics,"
         f" {counts['citations']:,} citations, in {time.time() - clock:.0f} s",
         flush=True,
     )
@@ -332,15 +381,16 @@ def export(cfg: dict[str, Any], target: Path) -> None:
 
 def main() -> None:
     """
-    Read the config, then export to graphiv-<date>/ under EXPORT_PATH
+    Read the config, then write the release into the export named by the newest paper
     """
     ap = argparse.ArgumentParser()
     _ = ap.add_argument("--config_path", default="config.toml")
     args = ap.parse_args()
 
     cfg = load_config(str(args.config_path))
-    root = Path(str(cfg["export"]["EXPORT_PATH"]))
-    export(cfg, root / f"graphiv-{date.today().isoformat()}")
+    release = layout.current(cfg)
+    layout.reopen(release)
+    export(cfg, release)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 # citation_labeler
 
-Trains the student that labels citation intent, `data/citation_labeler/best.pt`.
-It writes no table and runs on its own schedule, and everything else only reads the checkpoint it leaves.
+Trains the student that labels citation intent, `data/citation_labeler/best.pt`. It writes no table and runs on its own schedule, and everything else only reads the checkpoint it leaves.
 
 ```
 stage0_ape_prompt.py     evolves the teacher prompt against the hand-labeled set
@@ -31,8 +30,7 @@ The `XX` in `prompts/` counts generations and the `XX` in `ckpts/` counts epochs
 
 ## The Six Intents
 
-`uses`, `extends`, `compares`, `motivates`, `background`, `critiques`.
-Their order is fixed, since a checkpoint stores class indices and not their labels.
+`uses`, `extends`, `compares`, `motivates`, `background`, `critiques`. Their order is fixed, since a checkpoint stores class indices and not their labels.
 
 ## Running It
 
@@ -45,9 +43,8 @@ uv run python scripts/citation_labeler/stage2_train_student.py --benchmark 20000
 
 `--benchmark` times the forward pass and prints what the full corpus would cost, which is a cheap way to check a backbone before a run that takes hours.
 
-DistilBERT at 256 tokens runs 1,762 rows/s on one 3090, so the 73.0M resolved citations take 11.5 hours.
-ModernBERT-base ran at 871 rows/s, 23.3 hours, and its longer context buys nothing here: the longest citation sentence in a 1,962-row sample was 205 tokens.
+DistilBERT at 256 tokens runs 1,762 rows/s on one 3090, so every resolved citation in GraphIV takes about 12 hours. ModernBERT-base ran at 871 rows/s, 23.3 hours, and its longer context buys nothing here: the longest citation sentence in a 1,962-row sample was 205 tokens.
 
 ## What ground_truth.csv Actually Is
 
-Its 985 rows are hand labeled, carrying the sentence, its section and its intent. That file is the ground truth for this task, and both a prompt and a student are scored on all of it.
+Its 985 rows are hand labeled, carrying the sentence, its section and its intent. That file is the ground truth for this task, and both a prompt and a student are scored on all of it. The method and its scores are in [`docs/dataset/citation.md`](../../docs/dataset/citation.md).

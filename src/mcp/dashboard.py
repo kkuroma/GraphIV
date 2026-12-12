@@ -2,13 +2,15 @@
 The read-only routes the dashboard runs on, which are the run directory and the static page
 
 A run's facts come out of its own run.json, so listing the library reads no report
-A hidden run's directory ends in .hidden, which the library never lists or opens
+A hidden run's directory ends in .hidden, and a public run's page is reached by its link alone
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +19,8 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 
 from src.core.fetch import pdf_file
-from src.mcp.runs import HIDDEN
+from src.mcp.runs import HIDDEN, is_id, saved_at
+from src.report.render import sources_md
 
 LOG = logging.getLogger(__name__)
 
@@ -29,8 +32,13 @@ TYPES = {
     ".svg": "image/svg+xml",
 }
 FILES = ("report.md", "run.json", "calls.jsonl")
-# the page's vendored scripts: the markdown renderer, Prism, and kuroma.dev's palettes
-VENDOR = ("marked.min.js", "prism.js", "themes.js")
+# the report with its sources, built when asked for rather than saved
+EXPORT = "export.md"
+# the page's own files, its vendored scripts being the markdown renderer, Prism and the palettes
+PAGE = (
+    "style.css", "app.js", "report.css", "report.js", "icon.svg",
+    "vendor/marked.min.js", "vendor/prism.js", "vendor/themes.js",
+)  # fmt: skip
 
 
 def read_runs(root: Path) -> list[dict[str, Any]]:
@@ -164,166 +172,157 @@ def read_one(root: Path, slug: str, hidden: bool = False) -> dict[str, Any] | No
     return parsed
 
 
-def mount(mcp: FastMCP, root: Path, pdfs: Path, fetch: bool = False) -> None:
+def until(folder: Path, days: int) -> float:
+    """
+    When a public run stops being served, its days after its save
+
+    Args:
+        folder: The run's directory.
+        days: How long a public run is kept.
+
+    Returns:
+        The time in seconds.
+    """
+    return saved_at(folder) + days * 86400
+
+
+def missing() -> Response:
+    """
+    The reply to a file no run has
+
+    Returns:
+        A 404.
+    """
+    return JSONResponse({"error": "no such file"}, status_code=404)
+
+
+def file_of(folder_root: Path, slug: str, name: str, hidden: bool = False) -> Response:
+    """
+    One of a run's own files for the download menu, or its markdown export built from them
+
+    Args:
+        folder_root: The directory runs are written to.
+        slug: The run's directory name.
+        name: The file, one of FILES or export.md.
+        hidden: Whether a hidden run's files may be read.
+
+    Returns:
+        The file, or a 404.
+    """
+    found = folder_root / slug / name
+    if not known(folder_root, slug, hidden):
+        return missing()
+    if name == EXPORT:
+        text = export_of(folder_root / slug)
+        if text is None:
+            return missing()
+        named = {"Content-Disposition": f'attachment; filename="graphiv-{slug[:8]}.md"'}
+        return Response(text, media_type="text/markdown; charset=utf-8", headers=named)
+    if name not in FILES or not found.is_file():
+        return missing()
+    return FileResponse(found)
+
+
+def export_of(folder: Path) -> str | None:
+    """
+    A saved run's report with a Sources section quoting the sentence behind each marker
+
+    Args:
+        folder: The run's directory.
+
+    Returns:
+        The markdown, or None when the run has no report.
+    """
+    try:
+        report = (folder / "report.md").read_text(encoding="utf-8")
+        meta: dict[str, Any] = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    sources = sources_md(report, meta.get("evidence") or {}, meta.get("papers") or {})
+    return report.rstrip() + "\n\n" + sources + "\n" if sources else report
+
+
+def mount(
+    mcp: FastMCP,
+    root: Path,
+    pdfs: Path,
+    fetch: bool = False,
+    public: Path | None = None,
+    days: int = 0,
+) -> None:
     """
     Registers the dashboard on the http transport, which serves nothing that writes
+
+    The library lists the private runs alone, and a public run is a page at /public/<id> only.
 
     Args:
         mcp: The server.
         root: The directory runs are written to.
         pdfs: The pdf storage, which the reading panel shows a paper out of.
         fetch: Whether a paper the database never had may be fetched from arXiv.
+        public: The directory public runs are written to, None to serve none.
+        days: How long a public run is served after its save, 0 for no limit.
     """
+    shelves = {"": root} | ({"/public": public} if public is not None else {})
 
-    @mcp.custom_route("/api/runs", methods=["GET"])
-    async def listing(request: Request) -> Response:
+    def asset(name: str, kind: str) -> Callable[[Request], Awaitable[Response]]:
         """
-        Every run, for the library
+        One of the page's own files
 
         Args:
-            request: The http request, which carries nothing this reads.
+            name: The file under the webui directory.
+            kind: Its media type.
 
         Returns:
-            The rows as json.
+            The route.
         """
-        _ = request
-        return JSONResponse(read_runs(root))
 
-    @mcp.custom_route("/api/runs/{slug}", methods=["GET"])
-    async def one(request: Request) -> Response:
+        async def served(request: Request) -> Response:
+            _ = request
+            return FileResponse(HERE / name, media_type=kind)
+
+        return served
+
+    def runs_of(where: Path) -> Callable[[Request], Awaitable[Response]]:
         """
-        One run and its document
+        One run and its document, out of one directory
 
         Args:
-            request: The http request, whose path carries the run's name.
+            where: The directory.
 
         Returns:
-            The run as json, or a 404.
+            The route, which gives the run as json or a 404.
         """
-        found = read_one(root, str(request.path_params.get("slug", "")))
-        if found is None:
-            return JSONResponse({"error": "no such run"}, status_code=404)
-        return JSONResponse(found)
 
-    @mcp.custom_route("/", methods=["GET"])
-    async def page(request: Request) -> Response:
+        async def one(request: Request) -> Response:
+            slug = str(request.path_params.get("slug", ""))
+            found = read_one(where, slug) if live(where, slug) else None
+            if found is None:
+                return JSONResponse({"error": "no such run"}, status_code=404)
+            if where == public and days:
+                found["expires"] = until(where / slug, days)
+            return JSONResponse(found)
+
+        return one
+
+    def files_of(where: Path) -> Callable[[Request], Awaitable[Response]]:
         """
-        The dashboard itself
+        One of a run's own files out of one directory, for the download menu
 
         Args:
-            request: The http request, which carries nothing this reads.
+            where: The directory.
 
         Returns:
-            The page.
+            The route, which gives the file or a 404.
         """
-        _ = request
-        return FileResponse(HERE / "index.html", media_type=TYPES[".html"])
 
-    @mcp.custom_route("/style.css", methods=["GET"])
-    async def styles(request: Request) -> Response:
-        """
-        The stylesheet
+        async def download(request: Request) -> Response:
+            slug = str(request.path_params.get("slug", ""))
+            name = str(request.path_params.get("name", ""))
+            return file_of(where, slug, name) if live(where, slug) else missing()
 
-        Args:
-            request: The http request, which carries nothing this reads.
+        return download
 
-        Returns:
-            The file.
-        """
-        _ = request
-        return FileResponse(HERE / "style.css", media_type=TYPES[".css"])
-
-    @mcp.custom_route("/app.js", methods=["GET"])
-    async def script(request: Request) -> Response:
-        """
-        The dashboard script
-
-        Args:
-            request: The http request, which carries nothing this reads.
-
-        Returns:
-            The file.
-        """
-        _ = request
-        return FileResponse(HERE / "app.js", media_type=TYPES[".js"])
-
-    @mcp.custom_route("/report.css", methods=["GET"])
-    async def report_styles(request: Request) -> Response:
-        """
-        The stylesheet of the report, papers and check tabs
-
-        Args:
-            request: The http request, which carries nothing this reads.
-
-        Returns:
-            The file.
-        """
-        _ = request
-        return FileResponse(HERE / "report.css", media_type=TYPES[".css"])
-
-    @mcp.custom_route("/report.js", methods=["GET"])
-    async def report_script(request: Request) -> Response:
-        """
-        The script drawing the report object, the poset, the papers and the check
-
-        Args:
-            request: The http request, which carries nothing this reads.
-
-        Returns:
-            The file.
-        """
-        _ = request
-        return FileResponse(HERE / "report.js", media_type=TYPES[".js"])
-
-    @mcp.custom_route("/vendor/{name}", methods=["GET"])
-    async def vendored(request: Request) -> Response:
-        """
-        One of the vendored scripts, named in VENDOR
-
-        Args:
-            request: The http request, whose path carries the file's name.
-
-        Returns:
-            The file, or a 404 for any other name.
-        """
-        name = str(request.path_params.get("name", ""))
-        if name not in VENDOR:
-            return JSONResponse({"error": "no such file"}, status_code=404)
-        return FileResponse(HERE / "vendor" / name, media_type=TYPES[".js"])
-
-    @mcp.custom_route("/icon.svg", methods=["GET"])
-    async def icon(request: Request) -> Response:
-        """
-        The wordmark, a G in a circle in the palette's own accent
-
-        Args:
-            request: The http request, which carries nothing this reads.
-
-        Returns:
-            The file.
-        """
-        _ = request
-        return FileResponse(HERE / "icon.svg", media_type=TYPES[".svg"])
-
-    @mcp.custom_route("/files/{slug}/{name}", methods=["GET"])
-    async def download(request: Request) -> Response:
-        """
-        One of a run's own files, for the download menu
-
-        Args:
-            request: The http request, whose path carries the run and the file.
-
-        Returns:
-            The file, or a 404.
-        """
-        slug = str(request.path_params.get("slug", ""))
-        name = str(request.path_params.get("name", ""))
-        found = root / slug / name
-        if not known(root, slug) or name not in FILES or not found.is_file():
-            return JSONResponse({"error": "no such file"}, status_code=404)
-        return FileResponse(found)
-
-    @mcp.custom_route("/pdf/{arxiv_id:path}", methods=["GET", "HEAD"])
     async def paper(request: Request) -> Response:
         """
         One paper's pdf out of the local storage, which the reading panel shows inline
@@ -342,4 +341,58 @@ def mount(mcp: FastMCP, root: Path, pdfs: Path, fetch: bool = False) -> None:
             return JSONResponse({"error": "not in the local storage"}, status_code=404)
         return FileResponse(found, media_type="application/pdf")
 
+    async def listing(request: Request) -> Response:
+        """
+        Every private run, for the library
+
+        Args:
+            request: The http request, which carries nothing this reads.
+
+        Returns:
+            The rows as json.
+        """
+        _ = request
+        return JSONResponse(read_runs(root))
+
+    def live(where: Path, slug: str) -> bool:
+        """
+        Whether a run is on disk and, for a public run, still inside its days
+
+        Args:
+            where: The directory.
+            slug: The run's name.
+
+        Returns:
+            True when it may be served.
+        """
+        if not known(where, slug):
+            return False
+        return where != public or not days or until(where / slug, days) > time.time()
+
+    async def published(request: Request) -> Response:
+        """
+        The page of one public run, which a link alone reaches
+
+        Args:
+            request: The http request, whose path carries the run's id.
+
+        Returns:
+            The page, or a 404 when no public run carries that id.
+        """
+        slug = str(request.path_params.get("slug", ""))
+        if public is None or not is_id(slug) or not live(public, slug):
+            return JSONResponse({"error": "no such run"}, status_code=404)
+        return FileResponse(HERE / "index.html", media_type=TYPES[".html"])
+
+    mcp.custom_route("/", methods=["GET"])(asset("index.html", TYPES[".html"]))
+    mcp.custom_route("/api/runs", methods=["GET"])(listing)
+    for prefix, where in shelves.items():
+        for name in PAGE:
+            path = f"{prefix}/{name}"
+            mcp.custom_route(path, methods=["GET"])(asset(name, TYPES[Path(name).suffix]))
+        mcp.custom_route(f"{prefix}/api/runs/{{slug}}", methods=["GET"])(runs_of(where))
+        mcp.custom_route(f"{prefix}/files/{{slug}}/{{name}}", methods=["GET"])(files_of(where))
+        mcp.custom_route(f"{prefix}/pdf/{{arxiv_id:path}}", methods=["GET", "HEAD"])(paper)
+    if public is not None:
+        mcp.custom_route("/public/{slug}", methods=["GET"])(published)
     LOG.info("dashboard mounted over %s", root)

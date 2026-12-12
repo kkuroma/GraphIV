@@ -24,6 +24,7 @@ import stats
 from jobs import Step
 from schedule import Manager
 from src.mcp.dashboard import HERE as LIBRARY
+from src.mcp.dashboard import file_of, missing
 
 HERE = Path(__file__).resolve().parent / "webui"
 # the research library's own files, served under /library/<kind>/ to draw one run of either server
@@ -231,7 +232,9 @@ def routes(manager: Manager) -> list[Route | Mount]:
     def where(kind: str) -> tuple[Path, int]:
         serve = manager.cfg["serve"]
         port = serve.get("PUBLIC_ADMIN_PORT" if kind == "public" else "ADMIN_PORT", 0)
-        return Path(str(serve["RUNS_PATH"])), int(port)
+        runs_path = str(serve["RUNS_PATH"])
+        public = str(serve.get("PUBLIC_RUNS_PATH") or runs_path + "-public")
+        return Path(public if kind == "public" else runs_path), int(port)
 
     async def run_list(request: Request) -> Response:
         kind = str(request.path_params["kind"])
@@ -259,6 +262,15 @@ def routes(manager: Manager) -> list[Route | Mount]:
         if kind not in runs.KINDS:
             return JSONResponse({"error": "no such server"}, status_code=404)
         return JSONResponse(await asyncio.to_thread(runs.shelf, kind, *where(kind)))
+
+    async def shelf_file(request: Request) -> Response:
+        kind, run, name = (str(request.path_params[k]) for k in ("kind", "run", "name"))
+        if kind not in runs.KINDS:
+            return missing()
+        folder = runs.folder_of(where(kind)[0], run)
+        if folder is None:
+            return missing()
+        return file_of(folder.parent, folder.name, name, hidden=True)
 
     async def shelf_one(request: Request) -> Response:
         kind, run = str(request.path_params["kind"]), str(request.path_params["run"])
@@ -294,6 +306,7 @@ def routes(manager: Manager) -> list[Route | Mount]:
         Route("/api/runs/{kind}/{run}/{action}", run_act, methods=["POST"]),
         Route("/library/{kind}/api/runs", shelf_list),
         Route("/library/{kind}/api/runs/{run}", shelf_one),
+        Route("/library/{kind}/files/{run}/{name}", shelf_file),
         Route("/library/{kind}/{name:path}", shelf),
         Mount("/", StaticFiles(directory=HERE)),
     ]

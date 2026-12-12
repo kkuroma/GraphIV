@@ -101,6 +101,11 @@ root = "scripts/citation_preprocess"
 reportPrivateImportUsage = "none"
 reportMissingImports = "none"
 
+# each card's generator imports the shared style and counts from the directory above it
+[[tool.pyright.executionEnvironments]]
+root = "scripts/export/card"
+extraPaths = ["scripts/export/card"]
+
 # src is layered, so a lower module never reaches up into one that depends on it
 [tool.importlinter]
 root_packages = ["src"]

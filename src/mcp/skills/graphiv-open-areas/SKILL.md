@@ -5,7 +5,7 @@ description: Find what a field has not done or not settled, and check each candi
 
 # Finding open areas
 
-An absence in what you read is not an absence in the field, so every candidate is checked before it is called open.
+`start_session` takes kind open_areas for these questions. An absence in what you read is not an absence in the field, so every candidate is checked before it is called open.
 
 1. Collect candidates from four places:
    - limitations and future work the reads state: ask "what do the authors say is unsolved, limited or left for future work".
@@ -16,6 +16,6 @@ An absence in what you read is not an absence in the field, so every candidate i
    Read the one or two closest hits with the question "does this paper address <candidate>".
 3. A candidate the check found nothing on is an open block:
    {"type": "open", "text": "what is open and why it matters", "search": "<the exact words of that search>", "cites": [markers of the papers that leave it open]}.
-   The server checks the search was run and prints what it returned beside the block.
+   The server checks the search was run and one of its three nearest hits was read, refuses the save otherwise, and prints what the search returned beside the block.
    A candidate the check found work on is not open: write findings about that work instead.
 4. Prefer open areas a researcher would act on: specific, tied to the papers that leave them open, and saying what a first study would test.

@@ -1,9 +1,10 @@
 """
 Session runs: an issued id with its effort, a run read back after a restart, tables by shape, a fork
-Ending, hiding and the renaming of directories named before runs were named by their id
+Ending, hiding, pruning and the renaming of directories named before runs were named by their id
 """
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from src.mcp import runs
@@ -102,3 +103,18 @@ def test_an_old_directory_takes_a_fresh_id(tmp_path: Path):
     assert [s["session"] for s in states] == [
         p.parent.name for p in tmp_path.glob(f"*/{runs.STATE}")
     ]
+
+
+def test_prune_deletes_runs_past_their_days_then_the_oldest_past_the_count(tmp_path):
+    def saved(when):
+        run = runs.start(tmp_path, "t")
+        (tmp_path / run.session / "run.json").write_text(json.dumps({"saved": when}))
+        return run
+
+    old = saved("2020-01-01T00:00:00")
+    now = datetime.now()
+    kept = [saved((now - timedelta(hours=h)).isoformat(timespec="seconds")) for h in (1, 2, 3)]
+    gone = runs.prune(tmp_path, 3, 2)
+    assert set(gone) == {old.session, kept[2].session}
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(r.session for r in kept[:2])
+    assert old.session not in runs.RUNS and old.ended

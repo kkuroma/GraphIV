@@ -12,17 +12,19 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 # new-style ids and the old archive/number form
 ID = r"(?:\d{4}\.\d{4,5}|[a-z][a-z.-]+/\d{7})"
-# a marker cites quotes by their run labels, one or several in one bracket
+# a marker cites quotes by their run labels, one or several in one bracket, a range as its two ends
 LABEL = r"[A-Z][A-Za-z]*\d+"
-MARKER = re.compile(rf"\[({LABEL}(?:\s*,\s*{LABEL})*)\]")
+ITEM = rf"{LABEL}(?:\s*[-–]\s*{LABEL})?"
+MARKER = re.compile(rf"\[({ITEM}(?:\s*,\s*{ITEM})*)\]")
 ARXIV = re.compile(rf"\b{ID}\b")
 QUOTE = re.compile(r"[\"“]([^\"“”\n]{8,})[\"”]")
-# a number as written, with thousands separators allowed, years left out by numbers_in
-NUMBER = re.compile(r"(?<![A-Za-z\d.])\d+(?:[.,]\d+)*(?![A-Za-z\d])")
+# a number as written with any unit after it, but not a scale like 16k or a product like 20x20
+NUMBER = re.compile(r"(?<![A-Za-z\d.])\d+(?:[.,]\d+)*(?![.,]?\d|[A-Za-z]*\d|[kKMBGT](?![a-z]))")
 # a name is a token with an inner capital or a digit, which ordinary words and sentence starts lack
 NAME = re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:[A-Z][A-Za-z0-9]*|\d[A-Za-z0-9]*)(?:-[A-Za-z0-9]+)*\b")
 # a suffix that turns a name into an adjective, as in IPM-based
@@ -47,6 +49,11 @@ SHAPE = {
 LEAVES = (
     ".text", ".cites", ".search", ".table", ".poset", ".papers", ".rows", ".columns", ".type",
 )  # fmt: skip
+# faults the report is saved with, listed as warnings, since none is a claim without support
+SOFT = {
+    "name not in the papers cited", "deep effort needs more blocks",
+    "deep effort needs these papers read",
+}  # fmt: skip
 # an open block's search must have had one of its nearest hits read
 NEAREST = 3
 EFFORTS = ("quick", "standard", "deep")
@@ -54,6 +61,9 @@ EFFORTS = ("quick", "standard", "deep")
 RELATIONS = 3
 # a title prefix before its colon counts as the paper's name up to this many words
 NAME_WORDS = 3
+# the cited paragraphs a number or quote fault carries back, and how much of each
+PARAGRAPHS = 2
+PARAGRAPH_CHARS = 400
 
 
 @dataclass
@@ -85,11 +95,12 @@ class Verdict:
 
     markers: int = 0
     faults: list[dict[str, str]] = field(default_factory=list)
+    warnings: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
         """
-        Whether the report has no fault
+        Whether the report has no fault that blocks the save, warnings aside
 
         Returns:
             True when it passed.
@@ -108,14 +119,15 @@ class Verdict:
 
     def add(self, path: str, kind: str, detail: str = "") -> None:
         """
-        Records one fault
+        Records one fault, or one warning when its kind is soft
 
         Args:
             path: The field it sits in, like sections.2.blocks.4.text.
             kind: What is wrong.
             detail: What to do about it, or the value at fault.
         """
-        self.faults.append({"path": path, "kind": kind, "detail": detail})
+        found = {"path": path, "kind": kind, "detail": detail}
+        (self.warnings if kind in SOFT else self.faults).append(found)
 
     def as_dict(self) -> dict[str, object]:
         """
@@ -124,7 +136,12 @@ class Verdict:
         Returns:
             The fields.
         """
-        return {"passed": self.passed, "markers": self.markers, "faults": self.faults}
+        return {
+            "passed": self.passed,
+            "markers": self.markers,
+            "faults": self.faults,
+            "warnings": self.warnings,
+        }
 
 
 def name_of(title: str) -> str:
@@ -214,6 +231,20 @@ def names_in(text: str) -> list[str]:
     return [n for n in dict.fromkeys(found) if len(n) >= 3 and n not in COMMON]
 
 
+def labels_of(group: str) -> list[str]:
+    """
+    The markers of one bracket, a range like Daitch27-Daitch29 counted as its two ends
+
+    Args:
+        group: The bracket's inside.
+
+    Returns:
+        The markers in order.
+    """
+    return [m.strip() for item in group.split(",") for m in re.split(r"[-–]", item) if m.strip()]
+
+
+@lru_cache(maxsize=512)
 def numbers_in(text: str) -> set[str]:
     """
     The numbers a text states, without years, single digits or digits inside a name like Qwen3
@@ -254,6 +285,25 @@ def backed(number: str, held: set[str]) -> bool:
         return False
 
 
+def named(number: str, text: str, pool: list[str]) -> bool:
+    """
+    Whether a number is part of a name the cited papers write, like the 360 of Mip-NeRF360
+
+    Args:
+        number: The number as the report states it.
+        text: The report's text.
+        pool: The folded texts the name may sit in.
+
+    Returns:
+        True when the word before the number, joined to it, is in one of the texts.
+    """
+    for word in re.findall(rf"([A-Za-z][\w-]*)[\s-]?{re.escape(number)}(?![\d.])", text):
+        joined = [f"{fold(word)}{sep}{number}" for sep in ("", " ", "-")]
+        if any(j in t for j in joined for t in pool if t):
+            return True
+    return False
+
+
 def cites_of(block: dict[str, Any]) -> tuple[list[str], str]:
     """
     A block's markers, from its cites list and any bracket left in its text, and the bare text
@@ -267,7 +317,7 @@ def cites_of(block: dict[str, Any]) -> tuple[list[str], str]:
     text = str(block.get("text") or "")
     raw = block.get("cites") or []
     listed = [str(c).strip().strip("[]") for c in (raw if isinstance(raw, list) else [raw])]
-    inline = [m.strip() for g in MARKER.findall(text) for m in g.split(",")]
+    inline = [m for g in MARKER.findall(text) for m in labels_of(g)]
     bare = re.sub(r"\s+([.,;:!?)])", r"\1", " ".join(MARKER.sub("", text).split()))
     return list(dict.fromkeys(c for c in listed + inline if c)), bare
 
@@ -306,6 +356,10 @@ def claim(path: str, block: dict[str, Any], held: Held, verdict: Verdict, need: 
     folded = [fold(held.evidence[c]) for c in known]
     numbers = set().union(*(numbers_in(t) for t in folded))
     missing = sorted(n for n in numbers_in(text) if not backed(n, numbers))
+    # a number elsewhere in a cited paper's own text is that paper's, like the 360 of Mip-NeRF 360
+    whole = set().union(*(numbers_in(held.sources.get(c, "")) for c in known))
+    pool = folded + [held.sources.get(c, "") for c in known] + [held.known]
+    missing = [n for n in missing if not backed(n, whole) and not named(n, text, pool)]
     if missing and not unknown:
         verdict.add(f"{path}.text", "number not in its paragraph", ", ".join(missing))
     for quote in QUOTE.findall(text):
@@ -313,9 +367,14 @@ def claim(path: str, block: dict[str, Any], held: Held, verdict: Verdict, need: 
             verdict.add(f"{path}.text", "quote not in its paragraph", quote)
     texts = [held.sources.get(c, "") for c in known]
     if all(texts):
+        pool = texts + [held.known]
+        # a variant like BERT-large passes on its stem, the name before its first hyphen
         absent = [
             n for n in names_in(text)
-            if not any(re.search(rf"\b{re.escape(n.lower())}\b", t) for t in texts + [held.known])
+            if not any(
+                re.search(rf"\b{re.escape(x.lower())}\b", t)
+                for x in (n, n.split("-")[0]) if len(x) >= 3 for t in pool
+            )
         ]  # fmt: skip
         if absent:
             verdict.add(
@@ -497,6 +556,124 @@ def check(report: Any, held: Held) -> Verdict:
     return verdict
 
 
+def typed(block: Any) -> Any:
+    """
+    A block sent without its type, typed a finding when it carries markers and an inference if not
+
+    Args:
+        block: The block as the caller sent it.
+
+    Returns:
+        The block, typed when it had text and no known type.
+    """
+    if not isinstance(block, dict) or block.get("type") in KINDS or not block.get("text"):
+        return block
+    return {**block, "type": "finding" if cites_of(block)[0] else "inference"}
+
+
+def repair(report: Any, held: Held) -> tuple[Any, list[str]]:
+    """
+    The report with what the server can fix itself fixed, so no save is spent on it
+
+    Untyped blocks are typed, a repeated block is dropped, a section without a heading joins the
+    one before it, further reading no tool returned is dropped, and a paper the TL;DR names gets
+    one of its own markers.
+
+    Args:
+        report: The report object.
+        held: What the session holds.
+
+    Returns:
+        The repaired copy, and one note per kind of repair made.
+    """
+    if not isinstance(report, dict):
+        return report, []
+    out = copy.deepcopy(report)
+    notes: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    dropped = 0
+
+    def kept(blocks: Any) -> Any:
+        nonlocal dropped
+        if not isinstance(blocks, list):
+            return blocks
+        keep = []
+        for block in map(typed, blocks):
+            key = (
+                (str(block.get("type")), fold(cites_of(block)[1]))
+                if isinstance(block, dict)
+                else None
+            )
+            if key and key[0] in ("finding", "inference", "open") and key[1]:
+                if key in seen:
+                    dropped += 1
+                    continue
+                seen.add(key)
+            keep.append(block)
+        return keep
+
+    out["overview"] = kept(out.get("overview"))
+    sections = out.get("sections")
+    if isinstance(sections, dict):
+        sections = [sections]
+    if isinstance(sections, list):
+        merged: list[Any] = []
+        joined = 0
+        for section in sections:
+            if isinstance(section, dict):
+                section = {**section, "blocks": kept(section.get("blocks"))}
+                # a section with neither heading nor blocks is a patch that missed, so it goes
+                if not str(section.get("heading") or "").strip() and not section["blocks"]:
+                    continue
+                before = merged[-1] if merged and isinstance(merged[-1], dict) else None
+                if (
+                    before is not None
+                    and isinstance(before.get("blocks"), list)
+                    and isinstance(section["blocks"], list)
+                ):
+                    if not str(section.get("heading") or "").strip():
+                        before["blocks"] += section["blocks"]
+                        joined += 1
+                        continue
+                    # a section emptied by dropping its repeats goes with them
+                    if not section["blocks"]:
+                        continue
+            merged.append(section)
+        out["sections"] = merged
+        if joined:
+            notes.append(f"{joined} sections without a heading joined the section before them")
+    if dropped:
+        notes.append(f"{dropped} repeated blocks dropped")
+    further = out.get("further_reading")
+    if isinstance(further, list):
+        known = [a for a in further if str(a).strip() in held.served]
+        if len(known) < len(further):
+            notes.append(
+                f"{len(further) - len(known)} further reading ids no tool returned dropped"
+            )
+        out["further_reading"] = known
+    tldr = out.get("tldr")
+    if isinstance(tldr, dict):
+        cites, text = cites_of(tldr)
+        mine = {held.owners.get(c) for c in cites}
+        used = [c for _, b in blocks_of(out) if isinstance(b, dict) for c in cites_of(b)[0]]
+        added = []
+        for arxiv_id, name in held.names.items():
+            if arxiv_id in mine or not name:
+                continue
+            if not re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text):
+                continue
+            own = [c for c in used if held.owners.get(c) == arxiv_id]
+            own = own or [c for c, a in held.owners.items() if a == arxiv_id]
+            if own:
+                added.append(own[0])
+        if added:
+            raw = tldr.get("cites") or []
+            tldr["cites"] = (raw if isinstance(raw, list) else [raw]) + added
+            notes.append(f"the TL;DR got the markers of the papers it names: {', '.join(added)}")
+    return out, notes
+
+
 def place_tables(report: Any, held: Held) -> Any:
     """
     A deep report with a table section added when it places none, the table and its coverage
@@ -649,8 +826,9 @@ def apply(root: dict[str, Any], path: str, value: Any) -> bool:
     node: Any = root
     for key in keys[:-1]:
         # a path through the index one past the end opens a new section or block there
-        if isinstance(node, list) and key.isdigit() and int(key) == len(node) and value is not None:
+        if isinstance(node, list) and key.isdigit() and int(key) >= len(node) and value is not None:
             node.append({})
+            key = str(len(node) - 1)
         if isinstance(node, list) and key.isdigit() and int(key) < len(node):
             node = node[int(key)]
         elif isinstance(node, dict) and key in node:
@@ -664,7 +842,7 @@ def apply(root: dict[str, Any], path: str, value: Any) -> bool:
             node.pop(k)
         elif k < len(node):
             node[k] = value
-        elif k == len(node) and value is not None:
+        elif k >= len(node) and value is not None:
             node.append(value)
         else:
             return False
@@ -694,6 +872,29 @@ def key_of(item: Any) -> str:
     return fold(str(item))
 
 
+def unfold(path: str, value: Any) -> list[tuple[str, Any]]:
+    """
+    A patch value written as objects keyed by index, like {"0": {...}}, as one path per leaf
+
+    A block, which carries a type or text, stays whole, so only the nesting around it unfolds.
+
+    Args:
+        path: The path so far.
+        value: The value at it.
+
+    Returns:
+        Path and value pairs.
+    """
+    if not isinstance(value, dict) or not value or "type" in value or "text" in value:
+        return [(path, value)]
+    nested = any(
+        isinstance(v, dict) and v and all(str(k).isdigit() for k in v) for v in value.values()
+    )
+    if all(str(k).isdigit() for k in value) or nested:
+        return [x for k, v in value.items() for x in unfold(f"{path}.{k}", v)]
+    return [(path, value)]
+
+
 def patch(draft: dict[str, Any], changes: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """
     The draft with each path set, shallow paths first, and deletions last from the back
@@ -710,13 +911,15 @@ def patch(draft: dict[str, Any], changes: dict[str, Any]) -> tuple[dict[str, Any
     """
     bad: list[str] = []
     out = copy.deepcopy(draft)
-    changes = dict(changes)
+    changes = dict(x for p, v in changes.items() for x in unfold(p, v))
     for whole in ("sections", "overview"):
         if whole not in changes:
             continue
         given = changes.pop(whole)
         found = out.get(whole)
         old: list[Any] = found if isinstance(found, list) else []
+        # one section or block sent bare is one item of the list
+        given = [given] if isinstance(given, dict) else given
         if not isinstance(given, list):
             bad.append(f"{whole}, which takes a list")
             continue
@@ -802,27 +1005,33 @@ def lined(verdict: Verdict, report: Any) -> dict[str, object]:
     return out
 
 
-def summary(verdict: Verdict, report: Any, unplaced: list[str]) -> str:
+def summary(
+    verdict: Verdict,
+    report: Any,
+    unplaced: list[str],
+    held: Held | None = None,
+    notes: list[str] | None = None,
+) -> str:
     """
-    The verdict as the writer reads it, each fault under the path a patch sets
+    The verdict of a report that did not pass, each fault under the path a patch sets
+
+    A fault about a number or a quote carries the paragraphs its markers cite, so the writer can
+    correct the sentence from them instead of deleting it.
 
     Args:
         verdict: The check's result.
         report: The report checked.
         unplaced: Tables and lines the server adds since the report did not place them.
+        held: What the session holds, for the paragraphs behind a fault.
+        notes: What the server repaired itself.
 
     Returns:
         The text.
     """
-    if verdict.passed:
-        return (
-            f"PASSED: {verdict.markers} markers, every one resolved. The run is finished: "
-            "reply with one line saying where the report was saved, and call no more tools."
-        )
     lines = [
-        f"NOT PASSED: {len(verdict.faults)} faults. The server keeps this draft. "
+        f"NOT SAVED: {len(verdict.faults)} faults block the save. The server keeps this draft. "
         'Fix only these fields with save_report(session_id, patch={"<path>": <new value>}); '
-        "a block path takes the whole block, null deletes it."
+        "a block path takes the whole block, null deletes it, and every fault is listed at once."
     ]
     for fault in verdict.faults:
         shown = at(report, owner(fault["path"]))
@@ -830,6 +1039,14 @@ def summary(verdict: Verdict, report: Any, unplaced: list[str]) -> str:
         lines.append(f"- {fault['path']}: {fault['kind']}{detail}")
         if shown is not None and not isinstance(shown, list):
             lines.append(f"    now: {json.dumps(shown, ensure_ascii=False)[:220]}")
+        if held is not None and isinstance(shown, dict) and "paragraph" in fault["kind"]:
+            for label in [c for c in cites_of(shown)[0] if c in held.evidence][:PARAGRAPHS]:
+                said = " ".join(held.evidence[label].split())[:PARAGRAPH_CHARS]
+                lines.append(f"    [{label}] says: {said}")
+    if verdict.warnings:
+        lines.append(f"Warnings, which do not block the save: {len(verdict.warnings)}.")
+    if notes:
+        lines.append("Repaired by the server: " + "; ".join(notes) + ".")
     if unplaced:
         lines.append(
             f"Not placed, so added by the server under Also from this study: {', '.join(unplaced)}."

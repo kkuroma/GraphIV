@@ -211,3 +211,36 @@ button.cite.rp-cv:hover, button.cite.rp-cv:focus-visible { border-bottom-color: 
   .pz-page .pz-wrap { max-height: 60vh; }
 }
 .pz-page .pz-wrap { scroll-margin-top: 70px; }
+
+/* the pdf: the report alone on paper, the figures and sources the screen keeps in tabs printed after it */
+.pr-only { display: none; }
+@media print {
+  @page { margin: 16mm 14mm; }
+  body { background: #fff; }
+  .navbar, #mobile-menu, .tabs, .inspector, .totop, .rp-outline, .rp-bar, .rp-link, .rp-ev, .rp-figref, .back, .runhead .chip, .rp-made a, .rp-how, .pz-bar, .rp-picks, .rp-cap, .rp-sec > summary .rp-lead { display: none !important; }
+  .pr-only { display: block; }
+  #view, .runhead, .runlayout, .rp, .rp-top, .rp-main { max-width: none; width: auto; margin: 0; padding: 0; display: block; }
+  .runhead h1, .rp-q { -webkit-line-clamp: unset; display: block; overflow: visible; font-size: 20px; }
+  .runhead .meta { margin-bottom: 10px; }
+  .rp-answer, .rp-secs, .rp-sec, .pr-part { border: none; box-shadow: none; background: none; padding: 0; margin: 0 0 14px; }
+  .rp-sec > summary { list-style: none; }
+  .rp-sec > summary::-webkit-details-marker, .rp-sec > summary::marker { display: none; }
+  .rp-sec > summary .rp-h b { font-size: 16px; }
+  .rp-sec, .rp-claims li, .pr-sources li, tr { break-inside: avoid; }
+  .pr-part.pr-sources-part { break-before: page; }
+  .pr-part { margin-top: 22px; }
+  .rp-sec > summary::after { content: none !important; }
+  .rp-more > summary { list-style: none; font-weight: 600; color: inherit; }
+  .rp-more > summary::-webkit-details-marker { display: none; }
+  .pr-rel { padding-left: 18px; font-size: 11.5px; margin: 8px 0 0; }
+  .pr-rel li { margin-bottom: 4px; break-inside: avoid; }
+  .pr-part h2 { font-size: 18px; margin: 0 0 8px; }
+  .rp-scroll, .pz-wrap { overflow: visible !important; max-height: none !important; }
+  svg.pz { width: 100%; height: auto; }
+  .rp-table { width: 100%; font-size: 10.5px; }
+  .cite { border: none; background: none; padding: 0 1px; font-size: .8em; vertical-align: super; color: var(--primary); }
+  .pr-sources { padding-left: 22px; font-size: 11.5px; }
+  .pr-sources li { margin-bottom: 8px; }
+  .pr-sources blockquote { margin: 3px 0 0; padding-left: 8px; border-left: 2px solid #ccc; color: #444; }
+  a { color: inherit; text-decoration: none; }
+}
