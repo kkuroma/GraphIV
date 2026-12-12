@@ -25,12 +25,10 @@ uvx --from "git+https://git.kuroma.dev/kkuroma/graphiv#subdirectory=packages/gra
 
 `--scope user` makes GraphIV available in every Claude Code project rather than only the current one. The proxy takes two more flags:
 
-| Flag | Default | Does |
+| Flag | Default | Function |
 | --- | --- | --- |
 | `--model` | Your CLI's default | The model your CLI reads papers with, such as `--model haiku` for a cheaper one |
 | `--url` | `https://graphiv-mcp.kuroma.dev/mcp` | The GraphIV server to use, such as your own |
-
-To update, run `uv cache clean` and rerun the skills command.
 
 ## Usage
 
@@ -47,13 +45,28 @@ A quick report takes a few minutes and a deep one 20 or more, depending on your 
 
 You can also ask a plain question without the skill, such as "find the paper that introduced LoRA", and your agent calls a tool directly without starting a report.
 
+## Updating
+
+uv caches the proxy after its first run, so your agent keeps using that copy until you clear it. Clear the cache, copy the new skills, then restart your agent so it starts the new proxy:
+
+```sh
+uv cache clean graphiv-mcp
+
+# then the skills command for your CLI
+uvx --from "git+https://git.kuroma.dev/kkuroma/graphiv#subdirectory=packages/graphiv-mcp" graphiv-mcp skills claude
+uvx --from "git+https://git.kuroma.dev/kkuroma/graphiv#subdirectory=packages/graphiv-mcp" graphiv-mcp skills codex
+uvx --from "git+https://git.kuroma.dev/kkuroma/graphiv#subdirectory=packages/graphiv-mcp" graphiv-mcp skills opencode
+```
+
+The skills command replaces any older copy of the four skills, so you don't need to delete them first.
+
 ## Privacy
 
 Your questions and your agent's tool calls go to the public server, and a report that passes is saved there. Anyone with its link can open it, but it is never listed. A saved report is deleted after 3 days, or sooner once 1000 newer ones exist. A run that never passes is only held in memory while it runs, and never written.
 
 ## Uninstalling
 
-Remove the server and delete the four skill directories:
+Remove the server, delete the four skill directories, and clear the cached package:
 
 ```sh
 # Claude Code
@@ -66,6 +79,10 @@ rm -r ~/.codex/skills/graphiv-*
 
 # opencode, after removing the block from your opencode.json
 rm -r ~/.config/opencode/skills/graphiv-*
+
+# every CLI
+uv cache clean graphiv-mcp
+rm -r /tmp/graphiv-relay
 ```
 
-`uv cache clean` also removes the proxy's cached package.
+The proxy answers every prompt from the empty `/tmp/graphiv-relay` directory. Claude Code also keeps an empty `~/.claude/projects/-tmp-graphiv-relay` folder for it, which you can delete too.

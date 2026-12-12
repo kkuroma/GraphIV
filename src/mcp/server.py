@@ -249,7 +249,11 @@ def left_line(run: runs.Run) -> str:
     if not owed:
         return "save_report can save now. More calls are fine if the question needs them."
     asks = [
-        f"read {n} more papers" if k == "papers read" else f"call {k} {n} more times"
+        (
+            f"read {n} more paper{'s' * (n != 1)}"
+            if k == "papers read"
+            else f"call {k} {n} more time{'s' * (n != 1)}"
+        )
         for k, n in owed.items()
     ]
     return f"Before save_report can save: {', '.join(asks)}."

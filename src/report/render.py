@@ -124,7 +124,12 @@ def short(text: str, most: int) -> str:
         The text.
     """
     text = " ".join(str(text).split())
-    return text if len(text) <= most else text[: most - 3].rstrip() + "..."
+    if len(text) <= most:
+        return text
+    cut = text[: most - 3]
+    if text[most - 3] != " " and " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;:") + "..."
 
 
 def table_md(tid: str, table: dict[str, Any]) -> str:
@@ -548,14 +553,14 @@ def answer(
     for a in top[:KEY_PAPERS]:
         n = nodes[a]
         out.append(f"- {' '.join(str(n['title']).split())} ({n['date'][:4]}, {a})")
-    edges = among(graph, cited)[:3]
+    edges = sorted(among(graph, cited), key=lambda e: not str(e.get("sentence") or "").strip())[:3]
     if edges:
         out += ["", "**How they relate**", ""]
         for e in edges:
             if e["source"] in nodes and e["target"] in nodes:
                 who, whom = title_name(nodes[e["source"]]), title_name(nodes[e["target"]])
-                said = citing(e["sentence"], whom)
-                out.append(f'- {who} {e["intent"]} {whom}: "{said}"')
+                said = citing(str(e.get("sentence") or ""), whom)
+                out.append(f'- {who} {e["intent"]} {whom}' + (f': "{said}"' if said else ""))
     out += ["", f"Full report with the quote behind every claim: {where}"]
     return "\n".join(out)
 

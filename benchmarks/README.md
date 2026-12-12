@@ -60,7 +60,7 @@ at_pick = true
 terms = ["rec", "fro", "anc2", "fro2", "anc_decay", "fro_decay", "cocite", "couple", "bm25", "hub"]
 ```
 
-| Key | What it does |
+| Key | Function |
 | --- | --- |
 | `retriever` | A section of `tuning/embedders.toml`, whose vectors are `data/cache/<retriever>/corpus.npy` |
 | `recipe` | `tuning/<recipe>.toml`, its dataset, its grid of cores and pools, and its `[bf]` and `[ppr]` tables |
@@ -92,7 +92,7 @@ variant = "zero_anc"
 ANC = 0.0
 ```
 
-| Key | What it does |
+| Key | Function |
 | --- | --- |
 | `method` | `none`, `bf`, `ppr`, `gar_cite`, `gar_sim` or `rerank` |
 | `recipe`, `seed`, `tune_variant` | Which tune run's `recipe.toml` a tuned test reads |

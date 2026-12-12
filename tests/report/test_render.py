@@ -3,7 +3,7 @@ The report object rendered as markdown, with a table, its coverage, a poset and 
 """
 
 from src.report.check import Held
-from src.report.render import answer, citing, merged, relations_md, render, title_name
+from src.report.render import answer, citing, merged, relations_md, render, short, title_name
 
 ROW = {
     "arxiv_id": "2503.18813",
@@ -184,3 +184,15 @@ def test_a_title_without_a_colon_is_named_by_its_part_before_a_comma():
     node = {"title": "HuatuoGPT-Vision, Towards Injecting Medical Visual Knowledge at Scale"}
     assert title_name(node) == "HuatuoGPT-Vision"
     assert title_name({"title": "CaMeL: Defeating injections"}) == "CaMeL"
+
+
+def test_a_title_is_cut_at_a_word_and_an_edge_without_a_sentence_has_no_quote():
+    title = "Structural Scaffolds for Citation Intent Classification in Scientific Publications"
+    assert short(title, 60) == "Structural Scaffolds for Citation Intent Classification..."
+    graph = {**GRAPH, "edges": [{**GRAPH["edges"][0], "sentence": ""}]}
+    text = answer(REPORT_PLAIN, held_graph(), graph, CITED, "https://lib/#/run/x")
+    assert "- CaMeL critiques Not what you signed up for\n" in text
+    assert '""' not in text
+
+
+REPORT_PLAIN = {"question": "q", "tldr": {"text": "CaMeL [Debenedetti3]."}, "sections": []}

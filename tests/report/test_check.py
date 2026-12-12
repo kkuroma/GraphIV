@@ -361,3 +361,15 @@ def test_a_patch_of_objects_keyed_by_index_sets_those_paths():
     assert not bad and out["overview"][0]["text"] == "framed"
     assert out["sections"][0]["heading"] == "Flows"
     assert [b["text"] for b in out["sections"][0]["blocks"]] == ["a", "b2"]
+
+
+def test_a_block_sent_as_another_block_text_is_merged_into_it():
+    sent = {"type": "finding", "text": "CaMeL takes the flows from the query.", "cites": ["E1"]}
+    fixed, notes = repair(report({"type": "finding", "text": sent}), held())
+    assert fixed["sections"][0]["blocks"][0] == sent
+    assert notes == ["1 blocks sent as another block's text merged into it"]
+
+
+def test_text_that_is_not_a_string_is_a_fault():
+    bad = report({"type": "finding", "text": ["CaMeL separates the flows."], "cites": ["E1"]})
+    assert faults(bad) == [("sections.0.blocks.0.text", "not a string")]

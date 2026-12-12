@@ -32,7 +32,7 @@ uvx --from "git+https://git.kuroma.dev/kkuroma/graphiv#subdirectory=packages/gra
 { "mcp": { "graphiv": { "type": "local", "command": ["uvx", "--from", "git+https://git.kuroma.dev/kkuroma/graphiv#subdirectory=packages/graphiv-mcp", "graphiv-mcp", "--cli", "opencode"] } } }
 ```
 
-Then ask your agent a research question, such as `/graphiv-research What are the current advancements in foundational medical image VLMs? Deep effort.` The public server holds no model, so the reading runs on your own agent's model, and a finished report stays online at [graphiv.kuroma.dev](https://graphiv.kuroma.dev) for 3 days. See [**public server documentation**](docs/mcp/public.md) for more details, including uninstalling.
+Then ask your agent a research question, such as `/graphiv-research What are the current advancements in foundational medical image VLMs? Deep effort.` The public server holds no model, so the reading runs on your own agent's model, and a finished report stays online at [graphiv.kuroma.dev](https://graphiv.kuroma.dev) for 3 days. To update, clear the cached package with `uv cache clean graphiv-mcp`, rerun the skills command, and restart your agent. See [**public server documentation**](docs/mcp/public.md) for more details, including uninstalling.
 
 For self-hosting GraphIV, see [**self-hosting documentation**](docs/mcp/self-hosting.md). I currently use Nix flakes to deploy it.
 

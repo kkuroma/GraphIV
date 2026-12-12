@@ -336,6 +336,9 @@ def claim(path: str, block: dict[str, Any], held: Held, verdict: Verdict, need: 
         verdict: Where faults go.
         need: Whether the text must carry a marker.
     """
+    if not isinstance(block.get("text") or "", str):
+        verdict.add(f"{path}.text", "not a string", "text holds the sentence alone")
+        return
     cites, text = cites_of(block)
     if not text:
         verdict.add(f"{path}.text", "empty text")
@@ -556,6 +559,21 @@ def check(report: Any, held: Held) -> Verdict:
     return verdict
 
 
+def unwrapped(block: Any) -> Any:
+    """
+    A block whose text is itself a block, merged into one, so a patch sent to a text path lands
+
+    Args:
+        block: The block as the caller sent it.
+
+    Returns:
+        The block with the inner block's fields over its own.
+    """
+    while isinstance(block, dict) and isinstance(block.get("text"), dict):
+        block = {**{k: v for k, v in block.items() if k != "text"}, **block["text"]}
+    return block
+
+
 def typed(block: Any) -> Any:
     """
     A block sent without its type, typed a finding when it carries markers and an inference if not
@@ -592,13 +610,16 @@ def repair(report: Any, held: Held) -> tuple[Any, list[str]]:
     notes: list[str] = []
     seen: set[tuple[str, str]] = set()
     dropped = 0
+    nested = 0
 
     def kept(blocks: Any) -> Any:
-        nonlocal dropped
+        nonlocal dropped, nested
         if not isinstance(blocks, list):
             return blocks
         keep = []
-        for block in map(typed, blocks):
+        for raw in blocks:
+            block = typed(unwrapped(raw))
+            nested += unwrapped(raw) is not raw
             key = (
                 (str(block.get("type")), fold(cites_of(block)[1]))
                 if isinstance(block, dict)
@@ -644,6 +665,8 @@ def repair(report: Any, held: Held) -> tuple[Any, list[str]]:
             notes.append(f"{joined} sections without a heading joined the section before them")
     if dropped:
         notes.append(f"{dropped} repeated blocks dropped")
+    if nested:
+        notes.append(f"{nested} blocks sent as another block's text merged into it")
     further = out.get("further_reading")
     if isinstance(further, list):
         known = [a for a in further if str(a).strip() in held.served]

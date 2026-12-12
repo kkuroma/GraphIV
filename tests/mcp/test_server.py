@@ -34,3 +34,11 @@ def test_a_report_links_to_its_library_page_or_its_file(monkeypatch):
     assert server.link("", "s", folder) == "/runs/s/report.md (session s)"
     monkeypatch.setattr(server, "PUBLIC", True)
     assert server.link("https://lib", "s", folder) == "https://lib/public/s"
+
+
+def test_the_calls_left_line_counts_one_in_the_singular():
+    run = runs.Run(session="s", effort="quick")
+    run.calls = [{"tool": "search_papers"}] * 3
+    run.papers = {str(i): None for i in range(5)}  # type: ignore[dict-item]
+    line = server.left_line(run)
+    assert "call search_papers 1 more time," in line and "read 1 more paper," in line
